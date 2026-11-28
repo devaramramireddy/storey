@@ -4,6 +4,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from storey_api.config import get_settings
+from storey_api.errors import install_error_handlers
 
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -15,6 +16,7 @@ SECURITY_HEADERS = {
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(title="Storey API", version="0.0.0")
+    install_error_handlers(app)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
