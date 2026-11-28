@@ -7,7 +7,7 @@
   },
   "scripts": {
     "lint": "pnpm -r --if-present lint",
-    "test": "pnpm -r --if-present test"
+    "test": "pnpm --filter @storey/web test"
   },
   "devDependencies": {
     "concurrently": "^10.0.7"

@@ -29,7 +29,11 @@ React, TypeScript, Vite, ECharts | FastAPI, Pydantic, SQLAlchemy + asyncpg | Duc
 
 ## Commands
 
-To be filled in during M0 (`make dev`, `make test`, `make lint`).
+- `make install`: create `.env`, install uv + pnpm deps, install pre-commit hooks
+- `make dev`: Docker infra (Postgres, Valkey, Keycloak, LiteLLM) + migrations + api, worker and web natively
+- `make lint`, `make typecheck`, `make test` (pytest needs `make infra-up`), `make e2e` (Playwright)
+- `make infra-up` / `make infra-down` / `make infra-check`, `make migrate`, `make samples`
+- Prefix uv commands with `unset VIRTUAL_ENV;` if a pyenv virtualenv is active in the shell.
 
 ## Dev machine
 

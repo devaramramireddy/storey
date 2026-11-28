@@ -26,4 +26,5 @@ dist/
 coverage/
 *.tsbuildinfo
 playwright-report/
+blob-report/
 test-results/
