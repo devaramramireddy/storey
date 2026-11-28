@@ -32,8 +32,10 @@ class WorkspaceCreate(BaseModel):
         value = value.strip()
         if not 1 <= len(value) <= NAME_MAX:
             raise ValueError(f"Workspace name must be between 1 and {NAME_MAX} characters")
-        if any(unicodedata.category(ch) == "Cc" for ch in value):
-            raise ValueError("Workspace name cannot contain control characters or line breaks")
+        if any(unicodedata.category(ch) in ("Cc", "Cs") for ch in value):
+            # Cc: control characters and line breaks. Cs: lone surrogates (valid JSON
+            # escapes, but not encodable as UTF-8, so the database would reject them).
+            raise ValueError("Workspace name cannot contain control or invalid characters")
         return value
 
 

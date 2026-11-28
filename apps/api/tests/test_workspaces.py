@@ -88,6 +88,17 @@ async def test_invalid_names_rejected(client: httpx.AsyncClient, name: str) -> N
     assert "Workspace name" in response.text
 
 
+async def test_lone_surrogate_name_is_422_not_500(client: httpx.AsyncClient) -> None:
+    # Valid JSON (escaped), but not encodable as UTF-8 for the database.
+    response = await client.post(
+        "/workspaces",
+        content=b'{"name": "ab\\ud800cd"}',
+        headers=auth(**{"Content-Type": "application/json"}),
+    )
+    assert response.status_code == 422
+    assert "Workspace name" in response.text
+
+
 async def test_missing_name_rejected(client: httpx.AsyncClient) -> None:
     response = await client.post("/workspaces", json={}, headers=auth())
     assert response.status_code == 422
