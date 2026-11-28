@@ -83,6 +83,6 @@ Method: STRIDE per component, plus the OWASP Top 10 for LLM Applications (2025).
 | Risk | Owner | Plan |
 |---|---|---|
 | Dev Keycloak runs `start-dev` over HTTP | Rami | Production config with TLS and hardened realm before any hosted environment |
-| Single Postgres role owns schema and data | Rami | Split migration and runtime roles before first hosted environment |
+| Single Postgres role owns schema and data, so it could disable the audit trigger (ADR 0008) | Rami | Split migration (owner) and runtime (`INSERT, SELECT` on `audit_event`) roles before first hosted environment |
 | No CSP yet on the web app | Rami | Add in M1 with the viewer bundle |
 | Audit deletion for data-subject requests undefined | Rami | Design with workspace deletion (§8.2) |
