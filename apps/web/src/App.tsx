@@ -1,14 +1,61 @@
-export default function App() {
+import type { ReactNode } from "react";
+import { Route, Routes } from "react-router";
+
+import type { AuthClient } from "./auth";
+import Callback from "./pages/Callback";
+import CreateWorkspace from "./pages/CreateWorkspace";
+import Home from "./pages/Home";
+import Landing from "./pages/Landing";
+import Start from "./pages/Start";
+import { Loading } from "./pages/ui";
+import { SessionProvider } from "./session";
+import { useSession } from "./session-context";
+
+function SignedIn({ children }: { children: ReactNode }) {
+  const { status } = useSession();
+  if (status === "loading") return <Loading />;
+  if (status === "signedOut") return <Landing />;
+  return children;
+}
+
+export default function App({ auth, apiBaseUrl }: { auth: AuthClient; apiBaseUrl: string }) {
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-6 bg-slate-50 p-4 text-slate-900">
-      <h1 className="text-4xl font-semibold tracking-tight">Storey</h1>
-      <p className="text-slate-600">Your data, beautifully told. Just ask.</p>
-      <button
-        type="button"
-        className="rounded-lg bg-slate-900 px-5 py-2.5 font-medium text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
-      >
-        Sign in
-      </button>
-    </main>
+    <SessionProvider auth={auth} apiBaseUrl={apiBaseUrl}>
+      <Routes>
+        <Route path="/callback" element={<Callback />} />
+        <Route
+          path="/"
+          element={
+            <SignedIn>
+              <Start />
+            </SignedIn>
+          }
+        />
+        <Route
+          path="/workspaces/new"
+          element={
+            <SignedIn>
+              <CreateWorkspace />
+            </SignedIn>
+          }
+        />
+        <Route
+          path="/w/:id"
+          element={
+            <SignedIn>
+              <Home />
+            </SignedIn>
+          }
+        />
+        <Route
+          path="*"
+          element={
+            <SignedIn>
+              <Start />
+            </SignedIn>
+          }
+        />
+      </Routes>
+    </SessionProvider>
   );
 }

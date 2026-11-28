@@ -1,9 +1,162 @@
-import { render, screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
 
-import App from "./App";
+import { expectNoA11yViolations } from "./test/axe";
+import { ALICE, API, FakeAuth, renderApp } from "./test/renderApp";
+import { server } from "./test/server";
 
-test("shows the product name and a sign-in button when signed out", () => {
-  render(<App />);
-  expect(screen.getByRole("heading", { name: "Storey" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+const WS = { id: "0190a000-0000-7000-8000-000000000001", name: "Acme Realty", role: "owner" };
+const USER = {
+  id: "0190a000-0000-7000-8000-0000000000aa",
+  email: "alice@example.com",
+  display_name: "Alice",
+};
+
+function meReturns(workspaces: unknown[]) {
+  server.use(http.get(`${API}/me`, () => HttpResponse.json({ user: USER, workspaces })));
+}
+
+describe("signed out", () => {
+  test("shows the product name with sign-in and sign-up buttons", async () => {
+    const { container } = renderApp("/", new FakeAuth());
+    expect(await screen.findByRole("heading", { name: "Storey" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create an account" })).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
+
+  test("sign-up button starts registration", async () => {
+    const auth = new FakeAuth();
+    renderApp("/", auth);
+    await userEvent.click(await screen.findByRole("button", { name: "Create an account" }));
+    expect(auth.signUp).toHaveBeenCalledOnce();
+  });
+
+  test("protected routes send you to the landing page", async () => {
+    renderApp("/workspaces/new", new FakeAuth());
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+  });
+});
+
+describe("signed in", () => {
+  test("callback completes sign-in and continues", async () => {
+    meReturns([]);
+    const auth = new FakeAuth();
+    renderApp("/callback", auth);
+    expect(
+      await screen.findByRole("heading", { name: "Create your workspace" }),
+    ).toBeInTheDocument();
+    expect(auth.completeSignIn).toHaveBeenCalledOnce();
+  });
+
+  test("with no workspaces you are taken to the create form", async () => {
+    meReturns([]);
+    const { container } = renderApp("/", new FakeAuth(ALICE));
+    expect(
+      await screen.findByRole("heading", { name: "Create your workspace" }),
+    ).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
+
+  test("blank name shows an inline error and sends nothing", async () => {
+    meReturns([]);
+    let posted = false;
+    server.use(
+      http.post(`${API}/workspaces`, () => {
+        posted = true;
+        return HttpResponse.json(WS, { status: 201 });
+      }),
+    );
+    renderApp("/workspaces/new", new FakeAuth(ALICE));
+    await userEvent.type(await screen.findByLabelText("Workspace name"), "   ");
+    await userEvent.click(screen.getByRole("button", { name: "Create workspace" }));
+    expect(await screen.findByText("Enter a workspace name")).toBeInTheDocument();
+    expect(screen.getByLabelText("Workspace name")).toHaveAttribute("aria-invalid", "true");
+    expect(posted).toBe(false);
+  });
+
+  test("creating a workspace lands on its empty home", async () => {
+    meReturns([]);
+    let body: unknown;
+    let authHeader: string | null = null;
+    server.use(
+      http.post(`${API}/workspaces`, async ({ request }) => {
+        body = await request.json();
+        authHeader = request.headers.get("Authorization");
+        return HttpResponse.json(WS, { status: 201 });
+      }),
+      http.get(`${API}/workspaces/${WS.id}`, () => HttpResponse.json(WS)),
+    );
+    const { container } = renderApp("/workspaces/new", new FakeAuth(ALICE));
+    await userEvent.type(await screen.findByLabelText("Workspace name"), "Acme Realty");
+    await userEvent.click(screen.getByRole("button", { name: "Create workspace" }));
+    expect(await screen.findByRole("heading", { name: "Acme Realty" })).toBeInTheDocument();
+    expect(screen.getByText("No dashboards yet")).toBeInTheDocument();
+    expect(body).toEqual({ name: "Acme Realty" });
+    expect(authHeader).toBe("Bearer token-alice");
+    await expectNoA11yViolations(container);
+  });
+
+  test("server validation errors are shown inline", async () => {
+    meReturns([]);
+    server.use(
+      http.post(`${API}/workspaces`, () =>
+        HttpResponse.json(
+          { detail: [{ msg: "Value error, Workspace name must be between 1 and 80 characters" }] },
+          { status: 422 },
+        ),
+      ),
+    );
+    renderApp("/workspaces/new", new FakeAuth(ALICE));
+    await userEvent.type(await screen.findByLabelText("Workspace name"), "x");
+    await userEvent.click(screen.getByRole("button", { name: "Create workspace" }));
+    expect(
+      await screen.findByText("Workspace name must be between 1 and 80 characters"),
+    ).toBeInTheDocument();
+  });
+
+  test("with workspaces you land on the first one", async () => {
+    meReturns([WS]);
+    server.use(http.get(`${API}/workspaces/${WS.id}`, () => HttpResponse.json(WS)));
+    renderApp("/", new FakeAuth(ALICE));
+    expect(await screen.findByRole("heading", { name: "Acme Realty" })).toBeInTheDocument();
+  });
+
+  test("identity provider outage shows a friendly message", async () => {
+    server.use(
+      http.get(`${API}/me`, () =>
+        HttpResponse.json({ detail: "Identity provider unavailable" }, { status: 503 }),
+      ),
+    );
+    renderApp("/", new FakeAuth(ALICE));
+    expect(
+      await screen.findByText("Sign-in service unavailable, try again shortly"),
+    ).toBeInTheDocument();
+  });
+
+  test("an expired session (401) signs you in again", async () => {
+    server.use(http.get(`${API}/me`, () => HttpResponse.json({}, { status: 401 })));
+    const auth = new FakeAuth(ALICE);
+    renderApp("/", auth);
+    await waitFor(() => expect(auth.signIn).toHaveBeenCalledOnce());
+  });
+
+  test("a workspace you cannot access shows not found", async () => {
+    server.use(
+      http.get(`${API}/workspaces/${WS.id}`, () =>
+        HttpResponse.json({ detail: "Workspace not found" }, { status: 404 }),
+      ),
+    );
+    renderApp(`/w/${WS.id}`, new FakeAuth(ALICE));
+    expect(await screen.findByText("Workspace not found")).toBeInTheDocument();
+  });
+
+  test("sign out button signs you out", async () => {
+    server.use(http.get(`${API}/workspaces/${WS.id}`, () => HttpResponse.json(WS)));
+    const auth = new FakeAuth(ALICE);
+    renderApp(`/w/${WS.id}`, auth);
+    await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect(auth.signOut).toHaveBeenCalledOnce();
+  });
 });
