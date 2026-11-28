@@ -4,6 +4,7 @@ import asyncio
 import os
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from alembic import command
@@ -64,3 +65,39 @@ async def session(
 ) -> AsyncIterator[AsyncSession]:
     async with sessionmaker() as s:
         yield s
+
+
+# --- API client fixtures -----------------------------------------------------
+
+import httpx  # noqa: E402
+from api_support import FakeValkey, MapVerifier  # noqa: E402
+from fastapi import FastAPI  # noqa: E402
+
+
+@pytest.fixture
+def valkey() -> FakeValkey:
+    return FakeValkey()
+
+
+@pytest.fixture
+def app(sessionmaker: async_sessionmaker[AsyncSession], valkey: FakeValkey) -> FastAPI:
+    from storey_api.db import get_session
+    from storey_api.deps import get_valkey, get_verifier
+    from storey_api.main import create_app
+
+    application = create_app()
+
+    async def session_override() -> AsyncIterator[AsyncSession]:
+        async with sessionmaker() as s, s.begin():
+            yield s
+
+    application.dependency_overrides[get_session] = session_override
+    application.dependency_overrides[get_verifier] = MapVerifier
+    application.dependency_overrides[get_valkey] = lambda: valkey
+    return application
+
+
+@pytest.fixture
+def client(app: Any) -> httpx.AsyncClient:
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    return httpx.AsyncClient(transport=transport, base_url="http://test")

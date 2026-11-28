@@ -1,10 +1,13 @@
 """Request dependencies: authentication and the current user."""
 
+import uuid
+from collections.abc import Awaitable, Callable
 from functools import lru_cache
 from typing import Annotated, Protocol
 
 import httpx
-from fastapi import Depends, Request
+import redis.asyncio
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from storey_api.auth import AuthError, JwksCache, TokenClaims, TokenVerifier
 from storey_api.config import get_settings
 from storey_api.db import get_session
-from storey_api.models import User
+from storey_api.models import Membership, Role, User
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -60,3 +63,37 @@ async def current_user(
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> User:
     return await upsert_user(session, claims)
+
+
+class Valkey(Protocol):
+    async def set(
+        self, key: str, value: str, *, nx: bool = False, ex: int | None = None
+    ) -> bool | None: ...
+
+
+@lru_cache
+def get_valkey() -> Valkey:
+    client: Valkey = redis.asyncio.Redis.from_url(get_settings().valkey_url)
+    return client
+
+
+def require_role(*roles: Role) -> Callable[..., Awaitable[Membership]]:
+    """Dependency for routes with a `workspace_id` path parameter (AUTH-2, AUTH-3).
+
+    Non-members get 404 so workspace IDs cannot be probed; members without one
+    of `roles` get 403. With no roles given, any member passes.
+    """
+
+    async def dependency(
+        workspace_id: uuid.UUID,
+        user: Annotated[User, Depends(current_user)],
+        session: Annotated[AsyncSession, Depends(get_session)],
+    ) -> Membership:
+        membership = await session.get(Membership, (user.id, workspace_id))
+        if membership is None:
+            raise HTTPException(status_code=404, detail="Workspace not found")
+        if roles and membership.role not in roles:
+            raise HTTPException(status_code=403, detail="Your role does not allow this action")
+        return membership
+
+    return dependency
