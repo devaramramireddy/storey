@@ -132,10 +132,11 @@ async def test_cache_avoids_refetch_within_ttl() -> None:
 
 
 async def test_unknown_kid_triggers_one_refetch() -> None:
-    idp = FakeIdp([JWK])
-    verifier = make_verifier(idp)
+    idp, clock = FakeIdp([JWK]), Clock()
+    verifier = make_verifier(idp, clock)
     await verifier.verify(sign(claims()))
     idp.keys = [JWK, OTHER_JWK]  # key rotation
+    clock.now += 31  # past the refetch cooldown
     result = await verifier.verify(sign(claims(), key=OTHER_KEY, kid="k2"))
     assert result.sub == "user-123"
     assert idp.calls == 2
@@ -146,4 +147,73 @@ async def test_unknown_kid_after_refetch_raises_auth_error() -> None:
     verifier = make_verifier(idp)
     with pytest.raises(AuthError):
         await verifier.verify(sign(claims(), key=OTHER_KEY, kid="k9"))
-    assert idp.calls == 2
+    assert idp.calls == 1  # the first fetch already ran; cooldown blocks a second
+
+
+class SlowIdp(FakeIdp):
+    """An IdP whose fetches take time, so concurrent requests overlap."""
+
+    async def async_handler(self, request: httpx.Request) -> httpx.Response:
+        import asyncio
+
+        self.calls += 1
+        await asyncio.sleep(0.05)
+        if not self.up:
+            raise httpx.ConnectError("connection refused")
+        return httpx.Response(200, json={"keys": self.keys})
+
+
+def make_slow_verifier(idp: SlowIdp, clock: Clock) -> TokenVerifier:
+    client = httpx.AsyncClient(transport=httpx.MockTransport(idp.async_handler))
+    cache = JwksCache(JWKS_URL, client, ttl_seconds=600, clock=clock)
+    return TokenVerifier(cache, issuer=ISSUER, audience=AUDIENCE)
+
+
+async def test_random_kids_do_not_cause_a_refetch_storm() -> None:
+    import asyncio
+
+    idp, clock = SlowIdp([JWK]), Clock()
+    verifier = make_slow_verifier(idp, clock)
+    await verifier.verify(sign(claims()))  # warm the cache
+    tokens = [sign(claims(), key=OTHER_KEY, kid=f"random-{i}") for i in range(20)]
+    results = await asyncio.gather(*(verifier.verify(t) for t in tokens), return_exceptions=True)
+    assert all(isinstance(r, AuthError) for r in results)
+    assert idp.calls <= 2  # initial fetch + at most one rate-limited refetch
+
+
+async def test_stale_cache_with_idp_down_fetches_once_for_many_requests() -> None:
+    import asyncio
+
+    idp, clock = SlowIdp([JWK]), Clock()
+    verifier = make_slow_verifier(idp, clock)
+    await verifier.verify(sign(claims()))
+    idp.up = False
+    clock.now += 601  # cache expired
+    calls_before = idp.calls
+    results = await asyncio.gather(*(verifier.verify(sign(claims())) for _ in range(10)))
+    assert all(r.sub == "user-123" for r in results)
+    assert idp.calls - calls_before == 1
+
+
+async def test_refetch_allowed_again_after_cooldown() -> None:
+    idp, clock = FakeIdp([JWK]), Clock()
+    verifier = make_verifier(idp, clock)
+    await verifier.verify(sign(claims()))
+    with pytest.raises(AuthError):
+        await verifier.verify(sign(claims(), key=OTHER_KEY, kid="k2"))  # refetch, still unknown
+    idp.keys = [JWK, OTHER_JWK]
+    with pytest.raises(AuthError):
+        await verifier.verify(sign(claims(), key=OTHER_KEY, kid="k2"))  # within cooldown
+    clock.now += 31
+    result = await verifier.verify(sign(claims(), key=OTHER_KEY, kid="k2"))
+    assert result.sub == "user-123"
+
+
+async def test_non_object_jwks_body_is_503_not_500() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=["not", "a", "jwks"])
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    verifier = TokenVerifier(JwksCache(JWKS_URL, client), issuer=ISSUER, audience=AUDIENCE)
+    with pytest.raises(IdpUnavailableError):
+        await verifier.verify(sign(claims()))

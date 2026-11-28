@@ -29,7 +29,14 @@ class TokenClaims(BaseModel):
 
 
 class JwksCache:
-    """Caches signing keys by kid. Serves stale keys when the IdP is unreachable."""
+    """Caches signing keys by kid.
+
+    - Fresh keys are served without locking.
+    - At most one fetch per `refetch_cooldown` seconds, whatever the reason (expiry,
+      unknown kid, failure), so tokens with random kids cannot flood the IdP and
+      requests never queue behind repeated slow fetches.
+    - When the IdP is unreachable, stale keys keep being served.
+    """
 
     def __init__(
         self,
@@ -37,24 +44,36 @@ class JwksCache:
         client: httpx.AsyncClient,
         ttl_seconds: float = 600,
         clock: Callable[[], float] = time.monotonic,
+        refetch_cooldown: float = 30,
     ) -> None:
         self._url = url
         self._client = client
         self._ttl = ttl_seconds
         self._clock = clock
+        self._cooldown = refetch_cooldown
         self._keys: dict[str, jwt.PyJWK] = {}
-        self._fetched_at: float | None = None
+        self._fetched_at: float | None = None  # last successful fetch
+        self._attempted_at: float | None = None  # last fetch attempt, successful or not
         self._lock = asyncio.Lock()
 
-    def _fresh(self) -> bool:
-        return self._fetched_at is not None and self._clock() - self._fetched_at < self._ttl
+    def _expired(self) -> bool:
+        return self._fetched_at is None or self._clock() - self._fetched_at >= self._ttl
+
+    def _cooling_down(self) -> bool:
+        return (
+            self._attempted_at is not None and self._clock() - self._attempted_at < self._cooldown
+        )
 
     async def _refresh(self) -> None:
+        self._attempted_at = self._clock()
         try:
             response = await self._client.get(self._url, timeout=5.0)
             response.raise_for_status()
-            jwks = jwt.PyJWKSet.from_dict(response.json())
-        except (httpx.HTTPError, ValueError, jwt.PyJWKSetError) as exc:
+            body = response.json()
+            if not isinstance(body, dict):
+                raise ValueError("JWKS document is not a JSON object")
+            jwks = jwt.PyJWKSet.from_dict(body)
+        except (httpx.HTTPError, ValueError, TypeError, KeyError, jwt.PyJWKSetError) as exc:
             if not self._keys:
                 raise IdpUnavailableError("Identity provider unavailable") from exc
             return  # keep serving the stale keys
@@ -62,11 +81,14 @@ class JwksCache:
         self._fetched_at = self._clock()
 
     async def get(self, kid: str) -> jwt.PyJWK:
+        if not self._expired() and kid in self._keys:
+            return self._keys[kid]
         async with self._lock:
-            if not self._fresh():
+            # Re-check: another request may have refreshed while we waited.
+            if (self._expired() or kid not in self._keys) and not self._cooling_down():
                 await self._refresh()
-            if kid not in self._keys:
-                await self._refresh()  # key rotation: one refetch
+            if not self._keys:
+                raise IdpUnavailableError("Identity provider unavailable")
             try:
                 return self._keys[kid]
             except KeyError:
