@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Dev-only placeholders"
+paths = ['''\.env\.example$''', '''infra/keycloak/storey-realm\.json$''']
