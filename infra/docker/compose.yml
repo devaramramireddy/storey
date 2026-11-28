@@ -1,0 +1,119 @@
+# Storey dev stack. Memory limits total 3.8 GB for the default services (budget: 8 GB).
+# Default services: postgres, valkey, keycloak, litellm. Run apps natively with `make dev`.
+# `docker compose --profile full up` also runs api, worker and web in containers.
+name: storey
+
+services:
+  postgres:
+    image: postgres:16.16-alpine
+    environment:
+      POSTGRES_USER: storey
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_DB: storey
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U storey -d storey"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 768m
+
+  valkey:
+    image: valkey/valkey:9.2.1-alpine
+    command: ["valkey-server", "--save", "", "--appendonly", "no", "--maxmemory", "192mb"]
+    ports: ["127.0.0.1:6379:6379"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 256m
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: storey
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      KC_HOSTNAME: http://localhost:8080
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set in .env}
+      JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=65"
+    ports: ["127.0.0.1:8080:8080"]
+    volumes:
+      - ../keycloak:/opt/keycloak/data/import:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      # The image has no curl; use bash's /dev/tcp against the management port.
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '"UP"' <&3
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    mem_limit: 1536m
+
+  litellm:
+    # Pinned by digest (supply-chain safety). MIT core only; no enterprise features.
+    image: ghcr.io/berriai/litellm:v1.111.0@sha256:ce00096d012719d58c52cecfa373f7c6256dd1b0ff08f6fa607e10e9628f1f46
+    command: ["--config", "/app/config.yaml", "--port", "4000", "--num_workers", "1"]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?set in .env}
+      LITELLM_TELEMETRY: "False"
+    ports: ["127.0.0.1:4000:4000"]
+    volumes:
+      - ../litellm/config.yaml:/app/config.yaml:ro
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness')"
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    mem_limit: 1280m
+
+  api:
+    profiles: [full]
+    build: { context: ../.., dockerfile: infra/docker/api.Dockerfile }
+    environment:
+      STOREY_DATABASE_URL: postgresql+asyncpg://storey:${POSTGRES_PASSWORD}@postgres:5432/storey
+      STOREY_VALKEY_URL: redis://valkey:6379/0
+      STOREY_OIDC_ISSUER: http://localhost:8080/realms/storey
+      STOREY_OIDC_JWKS_URL: http://keycloak:8080/realms/storey/protocol/openid-connect/certs
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+    mem_limit: 512m
+
+  worker:
+    profiles: [full]
+    build: { context: ../.., dockerfile: infra/docker/worker.Dockerfile }
+    environment:
+      STOREY_VALKEY_URL: redis://valkey:6379/0
+    depends_on:
+      valkey: { condition: service_healthy }
+    mem_limit: 512m
+
+  web:
+    profiles: [full]
+    build: { context: ../.., dockerfile: infra/docker/web.Dockerfile }
+    ports: ["127.0.0.1:5173:80"]
+    mem_limit: 512m
+
+volumes:
+  pgdata:

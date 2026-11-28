@@ -1,0 +1,14 @@
+# LiteLLM gateway (dev). No cloud provider keys here: workspaces add providers in M2 (LLM-2, LLM-3).
+# One local route exercises the on-prem path through Ollama on the host (PROJECT_PLAN §11).
+model_list:
+  - model_name: local-small
+    litellm_params:
+      model: ollama/llama3.2:3b
+      api_base: http://host.docker.internal:11434
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+
+litellm_settings:
+  telemetry: false
+  drop_params: true
