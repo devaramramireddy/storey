@@ -20,7 +20,7 @@ lint:  ## Lint and format-check everything
 	pnpm -r --if-present lint
 
 typecheck:  ## Type-check Python and TypeScript
-	uv run mypy apps
+	uv run mypy apps samples
 	pnpm -r --if-present typecheck
 
 test: test-py test-web  ## Run all unit and integration tests

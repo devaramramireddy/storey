@@ -1,0 +1,41 @@
+project_id,name,developer,community,launch_date,units_total,status
+P001,Palm Crescent View 1,Bluewater Estates,Palm Crescent,2023-05-21,280,Completed
+P002,Palm Crescent Villas 2,Pearl Coast Realty,Palm Crescent,2023-03-20,1060,Completed
+P003,Harbour Point View 3,Meridian Developments,Harbour Point,2022-02-02,180,Completed
+P004,Falcon Hills Residences 4,Sandstone Properties,Falcon Hills,2021-10-25,560,Completed
+P005,Oasis Ridge Residences 5,Pearl Coast Realty,Oasis Ridge,2023-11-22,620,Completed
+P006,Amber Lakes Heights 6,Crescent Builders,Amber Lakes,2021-01-10,870,Completed
+P007,Palm Crescent Heights 7,Horizon Living,Palm Crescent,2022-05-10,80,Completed
+P008,Sapphire Gardens View 8,Horizon Living,Sapphire Gardens,2023-10-05,150,Completed
+P009,Palm Crescent Gardens 9,Crescent Builders,Palm Crescent,2024-03-02,80,Under construction
+P010,Falcon Hills Heights 10,Bluewater Estates,Falcon Hills,2024-08-29,800,Under construction
+P011,Palm Crescent Towers 11,Crescent Builders,Palm Crescent,2024-05-17,130,Under construction
+P012,Cedar Heights Gardens 12,Sandstone Properties,Cedar Heights,2023-08-30,840,Completed
+P013,Amber Lakes Residences 13,Crescent Builders,Amber Lakes,2021-03-18,1110,Completed
+P014,Harbour Point Gardens 14,Bluewater Estates,Harbour Point,2025-03-29,800,Under construction
+P015,Azure Bay Gardens 15,Pearl Coast Realty,Azure Bay,2025-02-18,430,Under construction
+P016,Coral Shores View 16,Meridian Developments,Coral Shores,2022-07-21,940,Completed
+P017,Palm Crescent View 17,Bluewater Estates,Palm Crescent,2022-07-12,830,Completed
+P018,Harbour Point Residences 18,Crescent Builders,Harbour Point,2022-03-18,650,Completed
+P019,Cedar Heights Towers 19,Horizon Living,Cedar Heights,2023-10-06,340,Completed
+P020,Falcon Hills Towers 20,Bluewater Estates,Falcon Hills,2022-04-04,930,Completed
+P021,Azure Bay Park 21,Pearl Coast Realty,Azure Bay,2023-05-13,400,Completed
+P022,Sapphire Gardens Residences 22,Sandstone Properties,Sapphire Gardens,2024-08-27,530,Under construction
+P023,Sapphire Gardens View 23,Sandstone Properties,Sapphire Gardens,2025-07-29,720,Under construction
+P024,Palm Crescent Gardens 24,Bluewater Estates,Palm Crescent,2024-11-18,790,Under construction
+P025,Amber Lakes Villas 25,Sandstone Properties,Amber Lakes,2024-05-17,450,Under construction
+P026,Palm Crescent Gardens 26,Crescent Builders,Palm Crescent,2023-01-22,590,Completed
+P027,Oasis Ridge Park 27,Sandstone Properties,Oasis Ridge,2022-10-13,320,Completed
+P028,Cedar Heights View 28,Horizon Living,Cedar Heights,2024-06-07,1120,Under construction
+P029,Coral Shores Park 29,Sandstone Properties,Coral Shores,2024-10-26,240,Under construction
+P030,Coral Shores View 30,Horizon Living,Coral Shores,2024-11-02,1090,Under construction
+P031,Harbour Point Gardens 31,Horizon Living,Harbour Point,2023-05-29,220,Completed
+P032,Harbour Point View 32,Pearl Coast Realty,Harbour Point,2025-05-07,140,Under construction
+P033,Coral Shores Gardens 33,Bluewater Estates,Coral Shores,2024-08-14,990,Under construction
+P034,Amber Lakes View 34,Pearl Coast Realty,Amber Lakes,2024-08-07,670,Under construction
+P035,Amber Lakes Heights 35,Bluewater Estates,Amber Lakes,2025-06-07,400,Under construction
+P036,Coral Shores Villas 36,Bluewater Estates,Coral Shores,2024-03-03,1030,Under construction
+P037,Amber Lakes Gardens 37,Bluewater Estates,Amber Lakes,2022-07-01,860,Completed
+P038,Cedar Heights Gardens 38,Pearl Coast Realty,Cedar Heights,2024-08-07,800,Under construction
+P039,Harbour Point Residences 39,Sandstone Properties,Harbour Point,2021-02-27,250,Completed
+P040,Falcon Hills Gardens 40,Sandstone Properties,Falcon Hills,2022-11-29,420,Completed

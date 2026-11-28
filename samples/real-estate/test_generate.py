@@ -1,0 +1,101 @@
+import csv
+import hashlib
+from pathlib import Path
+
+import openpyxl
+import pytest
+from generate import SEED, generate
+
+ROWS = {"projects": 40, "listings": 3000, "transactions": 20000, "leads": 5000}
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def read(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+@pytest.fixture(scope="module")
+def out(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    return generate(SEED, tmp_path_factory.mktemp("a"))
+
+
+def test_same_seed_gives_identical_files(
+    out: dict[str, Path], tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    again = generate(SEED, tmp_path_factory.mktemp("b"))
+    assert out.keys() == again.keys()
+    for name in out:
+        assert sha256(out[name]) == sha256(again[name]), name
+
+
+def test_different_seed_gives_different_data(
+    out: dict[str, Path], tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    other = generate(SEED + 1, tmp_path_factory.mktemp("c"))
+    assert sha256(out["transactions"]) != sha256(other["transactions"])
+
+
+def test_seed_is_fixed() -> None:
+    assert SEED == 20261129
+
+
+@pytest.mark.parametrize(("name", "count"), ROWS.items())
+def test_row_counts(out: dict[str, Path], name: str, count: int) -> None:
+    assert len(read(out[name])) == count
+
+
+def test_contacts_are_obviously_synthetic(out: dict[str, Path]) -> None:
+    for lead in read(out["leads"]):
+        assert lead["email"].endswith("@example.com")
+        assert lead["phone"].startswith("+971 50 000 ")
+        assert len(lead["phone"].removeprefix("+971 50 000 ")) == 4
+
+
+def test_foreign_keys_resolve(out: dict[str, Path]) -> None:
+    project_ids = {p["project_id"] for p in read(out["projects"])}
+    for table in ("listings", "transactions", "leads"):
+        assert {r["project_id"] for r in read(out[table])} <= project_ids, table
+
+
+def test_ids_unique(out: dict[str, Path]) -> None:
+    for table, key in [
+        ("projects", "project_id"),
+        ("listings", "listing_id"),
+        ("transactions", "txn_id"),
+        ("leads", "lead_id"),
+    ]:
+        ids = [r[key] for r in read(out[table])]
+        assert len(ids) == len(set(ids)), table
+
+
+def test_prices_and_areas_positive(out: dict[str, Path]) -> None:
+    for t in read(out["transactions"]):
+        assert int(t["price_aed"]) > 0
+        assert int(t["area_sqft"]) > 0
+    for listing in read(out["listings"]):
+        assert int(listing["asking_price_aed"]) > 0
+
+
+def test_transaction_dates_in_range(out: dict[str, Path]) -> None:
+    dates = [t["txn_date"] for t in read(out["transactions"])]
+    assert min(dates) >= "2023-01-01"
+    assert max(dates) <= "2026-10-31"
+
+
+def test_transactions_not_before_project_launch(out: dict[str, Path]) -> None:
+    launch = {p["project_id"]: p["launch_date"] for p in read(out["projects"])}
+    for t in read(out["transactions"]):
+        assert t["txn_date"] >= launch[t["project_id"]]
+
+
+def test_workbook_has_one_sheet_per_table(out: dict[str, Path]) -> None:
+    wb = openpyxl.load_workbook(out["workbook"], read_only=True)
+    assert wb.sheetnames == ["Projects", "Listings", "Transactions", "Leads"]
+    sheet = wb["Transactions"]
+    assert sheet.max_row == ROWS["transactions"] + 1  # header row
+    header = next(sheet.iter_rows(max_row=1, values_only=True))
+    assert header[0] == "txn_id"
