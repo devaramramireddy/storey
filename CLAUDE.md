@@ -25,7 +25,7 @@ Read `docs/PROJECT_PLAN.md` before starting any task. Architecture decisions are
 
 ## Stack
 
-React, TypeScript, Vite, ECharts | FastAPI, Pydantic, SQLAlchemy | DuckDB, Parquet, Polars, SQLGlot, Lark | PostgreSQL, Redis and Arq, Keycloak, LiteLLM | uv, pnpm, ruff, mypy, pytest, Vitest, Playwright
+React, TypeScript, Vite, ECharts | FastAPI, Pydantic, SQLAlchemy + asyncpg | DuckDB, Parquet, Polars, SQLGlot, Lark | PostgreSQL, Valkey (not Redis, see ADR 0009) and Arq, Keycloak, LiteLLM | uv, pnpm, ruff, mypy, pytest, Vitest, Playwright
 
 ## Commands
 
@@ -33,4 +33,4 @@ To be filled in during M0 (`make dev`, `make test`, `make lint`).
 
 ## Dev machine
 
-MacBook Pro with 16 GB. Keep Docker under 8 GB. Run the frontend and backend natively, and use Docker for Postgres, Redis, Keycloak and LiteLLM.
+MacBook Pro with 16 GB. Keep Docker under 8 GB. Run the frontend and backend natively, and use Docker for Postgres, Valkey, Keycloak and LiteLLM.

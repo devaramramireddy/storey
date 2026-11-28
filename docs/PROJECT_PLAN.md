@@ -2,7 +2,7 @@
 
 *Your data, beautifully told. Just ask.*
 
-Version 1.0, 29 Nov 2026. Owner: Rami. Domain: storey.ae
+Version 1.1, 29 Nov 2026 (1.1: Valkey and asyncpg, ADR 0009). Owner: Rami. Domain: storey.ae
 
 This is the source of truth for what we are building and why. Architecture decisions live in `docs/adr/`. When a decision here changes, update this file and add an ADR.
 
@@ -227,7 +227,7 @@ API (FastAPI) ----> PostgreSQL (metadata, users, specs, audit)
    |    |
    |    +--> Agent loop --> LiteLLM gateway --> Providers / local models
    |
-   +--> Redis (queues, rate limits, cache)
+   +--> Valkey (queues, rate limits, cache)
             |
             v
         Worker (Arq): ingestion, classification, extract builds, golden-set replays
@@ -241,11 +241,11 @@ Keycloak: identity (OIDC)
 | Area | Choice |
 |---|---|
 | Frontend | React, TypeScript, Vite, Zustand, dnd-kit, react-grid-layout, Apache ECharts, TanStack Query, Tailwind CSS |
-| Backend | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic |
+| Backend | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2 (async, asyncpg driver), Alembic |
 | Data | DuckDB, Parquet, Polars, PyArrow, SQLGlot |
 | Formula | Lark |
 | PII detection | Microsoft Presidio |
-| Jobs | Redis and Arq |
+| Jobs | Valkey (BSD fork of Redis, see ADR 0009) and Arq |
 | Metadata DB | PostgreSQL 16 |
 | Identity | Keycloak (OIDC) |
 | LLM gateway | LiteLLM proxy (MIT core only) |
@@ -306,7 +306,7 @@ There are no dates. Each milestone ends with its exit criteria met and a short d
 ### M0: Foundations
 
 - Monorepo scaffold with uv and pnpm workspaces, linting, formatting, type checks and pre-commit
-- Docker Compose dev stack: Postgres, Redis, Keycloak, LiteLLM, API, worker, web. It has to fit within 8 GB of Docker memory on a 16 GB MacBook.
+- Docker Compose dev stack: Postgres, Valkey, Keycloak, LiteLLM, API, worker, web. It has to fit within 8 GB of Docker memory on a 16 GB MacBook.
 - CI on GitHub Actions: lint, type check, unit tests, secret scan, dependency scan
 - Keycloak dev realm, login flow and workspace creation
 - Audit log table and middleware
@@ -358,7 +358,7 @@ More widgets (maps, funnels, Sankey, heatmaps), scheduled refresh, embedding, wa
 ## 11. Development environment
 
 - Machine: MacBook Pro, 16 GB RAM.
-- Run the frontend natively with pnpm and Vite. Run the backend natively with uv during active development, and use Docker for Postgres, Redis, Keycloak and LiteLLM.
+- Run the frontend natively with pnpm and Vite. Run the backend natively with uv during active development, and use Docker for Postgres, Valkey, Keycloak and LiteLLM.
 - Docker Desktop memory limit: 6 to 8 GB.
 - Use cloud LLM APIs only with synthetic or public data. Use a small local model through Ollama to test the on-prem routing path.
 - Never use employer data, code, accounts or hardware.
