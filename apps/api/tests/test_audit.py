@@ -91,3 +91,21 @@ async def test_token_without_sid_records_no_login(
         select(func.count()).select_from(AuditEvent).where(AuditEvent.action == "user.login")
     )
     assert logins == 0
+
+
+async def test_commit_failure_is_500_not_201(
+    app: Any, client: httpx.AsyncClient, sessionmaker: Any
+) -> None:
+    """The commit must finish before the response status is sent."""
+    from collections.abc import AsyncIterator
+
+    from storey_api.db import get_session
+
+    async def failing_commit() -> AsyncIterator[AsyncSession]:
+        async with sessionmaker() as s:
+            yield s
+            raise ConnectionError("connection lost during COMMIT")
+
+    app.dependency_overrides[get_session] = failing_commit
+    response = await client.post("/workspaces", json={"name": "Acme"}, headers=auth())
+    assert response.status_code == 500

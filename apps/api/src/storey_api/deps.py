@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from storey_api.auth import AuthError, JwksCache, TokenClaims, TokenVerifier
 from storey_api.config import get_settings
-from storey_api.db import get_session
+from storey_api.db import SessionDep
 from storey_api.models import Membership, Role, User
 
 bearer = HTTPBearer(auto_error=False)
@@ -60,7 +60,7 @@ async def upsert_user(session: AsyncSession, claims: TokenClaims) -> User:
 
 async def current_user(
     claims: Annotated[TokenClaims, Depends(current_claims)],
-    session: Annotated[AsyncSession, Depends(get_session)],
+    session: SessionDep,
 ) -> User:
     return await upsert_user(session, claims)
 
@@ -87,7 +87,7 @@ def require_role(*roles: Role) -> Callable[..., Awaitable[Membership]]:
     async def dependency(
         workspace_id: uuid.UUID,
         user: Annotated[User, Depends(current_user)],
-        session: Annotated[AsyncSession, Depends(get_session)],
+        session: SessionDep,
     ) -> Membership:
         membership = await session.get(Membership, (user.id, workspace_id))
         if membership is None:

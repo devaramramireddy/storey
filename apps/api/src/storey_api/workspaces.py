@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from storey_api import audit
 from storey_api.auth import TokenClaims
-from storey_api.db import get_session
+from storey_api.db import SessionDep
 from storey_api.deps import Valkey, current_claims, current_user, get_valkey, require_role
 from storey_api.models import Membership, Role, User, Workspace
 
@@ -76,7 +76,7 @@ async def _record_login_once(
 async def me(
     user: Annotated[User, Depends(current_user)],
     claims: Annotated[TokenClaims, Depends(current_claims)],
-    session: Annotated[AsyncSession, Depends(get_session)],
+    session: SessionDep,
     valkey: Annotated[Valkey, Depends(get_valkey)],
 ) -> MeOut:
     await _record_login_once(session, valkey, user, claims)
@@ -96,7 +96,7 @@ async def me(
 async def create_workspace(
     body: WorkspaceCreate,
     user: Annotated[User, Depends(current_user)],
-    session: Annotated[AsyncSession, Depends(get_session)],
+    session: SessionDep,
 ) -> WorkspaceOut:
     workspace = Workspace(name=body.name, created_by=user.id)
     session.add(workspace)
@@ -116,7 +116,7 @@ async def create_workspace(
 @router.get("/workspaces/{workspace_id}")
 async def get_workspace(
     membership: Annotated[Membership, Depends(require_role())],
-    session: Annotated[AsyncSession, Depends(get_session)],
+    session: SessionDep,
 ) -> WorkspaceOut:
     workspace = await session.get_one(Workspace, membership.workspace_id)
     return WorkspaceOut(id=workspace.id, name=workspace.name, role=membership.role)
