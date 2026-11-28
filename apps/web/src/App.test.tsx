@@ -142,6 +142,18 @@ describe("signed in", () => {
     await waitFor(() => expect(auth.signIn).toHaveBeenCalledOnce());
   });
 
+  test("a repeated 401 right after re-sign-in stops instead of looping", async () => {
+    sessionStorage.setItem("storey.reauthAt", String(Date.now()));
+    server.use(http.get(`${API}/me`, () => HttpResponse.json({}, { status: 401 })));
+    const auth = new FakeAuth(ALICE);
+    renderApp("/", auth);
+    const button = await screen.findByRole("button", { name: "Sign in again" });
+    expect(screen.getByText("We couldn't restore your session.")).toBeInTheDocument();
+    expect(auth.signIn).not.toHaveBeenCalled();
+    await userEvent.click(button);
+    expect(auth.signIn).toHaveBeenCalledOnce();
+  });
+
   test("a workspace you cannot access shows not found", async () => {
     server.use(
       http.get(`${API}/workspaces/${WS.id}`, () =>
