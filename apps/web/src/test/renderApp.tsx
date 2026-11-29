@@ -13,10 +13,10 @@ export const ALICE: AuthUser = {
 
 export class FakeAuth implements AuthClient {
   user: AuthUser | null;
-  signIn = vi.fn(async (_returnTo?: string): Promise<void> => {});
-  signUp = vi.fn(async (_returnTo?: string): Promise<void> => {});
+  signIn = vi.fn<(returnTo?: string) => Promise<void>>(async () => {});
+  signUp = vi.fn<(returnTo?: string) => Promise<void>>(async () => {});
   signOut = vi.fn(async (): Promise<void> => {});
-  restore = vi.fn(async (_returnTo: string): Promise<boolean> => false);
+  restore = vi.fn<(returnTo: string) => Promise<boolean>>(async () => false);
   completeSignIn = vi.fn(async (): Promise<{ user: AuthUser | null; returnTo: string }> => {
     this.user = ALICE;
     return { user: ALICE, returnTo: "/" };

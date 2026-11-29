@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Route, Routes, useLocation } from "react-router";
 
 import type { AuthClient } from "./auth";
@@ -23,18 +23,19 @@ import { useSession } from "./session-context";
 function SignedIn({ children }: { children: ReactNode }) {
   const { status, auth } = useSession();
   const location = useLocation();
-  const [restoring, setRestoring] = useState<"idle" | "trying" | "redirecting" | "done">("idle");
+  const [restored, setRestored] = useState(false); // true once a silent sign-in was ruled out
+  const started = useRef(false);
   const here = `${location.pathname}${location.search}${location.hash}`;
   useEffect(() => {
-    if (status !== "signedOut" || restoring !== "idle") return;
-    setRestoring("trying");
+    if (status !== "signedOut" || started.current) return;
+    started.current = true;
     auth
       .restore(here)
-      .then((redirecting) => setRestoring(redirecting ? "redirecting" : "done"))
-      .catch(() => setRestoring("done"));
-  }, [status, restoring, auth, here]);
+      .then((redirecting) => !redirecting && setRestored(true))
+      .catch(() => setRestored(true));
+  }, [status, auth, here]);
   if (status === "loading") return <Loading />;
-  if (status === "signedOut") return restoring === "done" ? <Landing /> : <Loading />;
+  if (status === "signedOut") return restored ? <Landing /> : <Loading />;
   return <Suspense fallback={<Loading />}>{children}</Suspense>;
 }
 
