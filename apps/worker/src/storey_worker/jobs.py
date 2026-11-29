@@ -29,6 +29,7 @@ from storey_ingest.build import BuildResult, ConfirmedColumn, build_parquet
 from storey_ingest.isolate import run_isolated
 from storey_ingest.pipeline import propose_file
 from storey_ingest.schema import IngestError, TableProposal, table_from_dict, table_to_dict
+from storey_privacy.levels import level_rank
 
 log = logging.getLogger(__name__)
 GENERIC_ERROR = "We could not read this file. Please check it and try again."
@@ -198,9 +199,10 @@ async def _finalise(
                     type=column.type,
                 )
             )
-        await _sync_dataset_columns(session, dataset.id, table, included)
         if dataset.pinned_snapshot_id is None:
             dataset.current_snapshot_id = snapshot_id  # ING-6: latest unless pinned
+            # Classifications describe the live snapshot only (ADR 0015).
+            await _sync_dataset_columns(session, dataset.id, table, included)
         actor = await session.get(User, upload.created_by)
         await audit.record(
             session,
@@ -293,6 +295,9 @@ async def _sync_dataset_columns(
         row.detected_classification = detected.classification
         row.detected_pii_type = detected.pii_type
         if row.source == "user":
+            escalated = level_rank(detected.classification) > level_rank(row.classification)
+            if escalated or (changed and detected.pii_type is not None):
+                row.reviewed = False  # new evidence: someone must look again
             continue
         row.classification = detected.classification
         row.pii_type = detected.pii_type

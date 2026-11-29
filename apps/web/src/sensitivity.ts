@@ -35,3 +35,27 @@ export function piiBadge(level: Level | undefined, pii: PiiType | null | undefin
   if (!pii) return null;
   return `${level === "restricted" ? "Restricted" : "Personal data"}: ${PII_LABELS[pii]}`;
 }
+
+const PII_LEVEL: Record<PiiType, Level> = {
+  national_id: "restricted",
+  passport: "restricted",
+  iban: "restricted",
+  credit_card: "restricted",
+  name: "confidential",
+  email: "confidential",
+  phone: "confidential",
+  address: "confidential",
+  date_of_birth: "confidential",
+  ip_address: "confidential",
+};
+
+/** Same rule as the API (ADR 0015): changes that look less sensitive need a reason. */
+export function needsReason(
+  column: { detected_classification: Level; detected_pii_type: PiiType | null },
+  level: Level,
+  pii: PiiType | null,
+): boolean {
+  if (levelRank(level) < levelRank(column.detected_classification)) return true;
+  if (column.detected_pii_type && pii !== column.detected_pii_type) return true;
+  return !!pii && levelRank(level) < levelRank(PII_LEVEL[pii]);
+}

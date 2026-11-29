@@ -187,6 +187,15 @@ describe("dataset page", () => {
     );
   });
 
+  test("clearing detected personal data asks for a reason", async () => {
+    routes();
+    renderApp(`/w/${WS}/datasets/${DS}`, new FakeAuth(ALICE));
+    await userEvent.selectOptions(await screen.findByLabelText("Personal data type for email"), "");
+    expect(
+      await screen.findByRole("dialog", { name: "Why is this column less sensitive?" }),
+    ).toBeInTheDocument();
+  });
+
   test("cancelling the reason dialog keeps the old value", async () => {
     let sent = false;
     routes(() => (sent = true));

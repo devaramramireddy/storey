@@ -62,17 +62,24 @@ _HEADER_PHRASES: list[tuple[PiiType, tuple[str, ...]]] = [
     ("address", ("address", "street", "po box")),
     ("ip_address", ("ip", "ip address")),
 ]
+# Matched after normalise_arabic(): ة→ه, أإآ→ا, ى→ي, ھ→ه, no diacritics or tatweel.
 _ARABIC: list[tuple[PiiType, tuple[str, ...]]] = [
-    ("national_id", ("الهوية", "هوية")),
+    ("national_id", ("هويه",)),
     ("passport", ("جواز",)),
-    ("email", ("البريد",)),
-    ("phone", ("هاتف", "الهاتف", "جوال", "موبايل")),
+    ("email", ("بريد", "الكتروني")),
+    ("phone", ("هاتف", "جوال", "موبايل")),
     ("date_of_birth", ("الميلاد",)),
-    ("address", ("عنوان", "العنوان")),
-    ("name", ("الاسم", "اسم")),
+    ("address", ("عنوان",)),
+    ("name", ("اسم",)),
 ]
 _QUASI = {"nationality", "gender", "sex", "age"}
-_QUASI_AR = ("الجنسية", "الجنس", "العمر")
+_QUASI_AR = ("الجنسيه", "الجنس", "العمر")
+_AR_FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ة": "ه", "ى": "ي", "ھ": "ه"})
+_AR_STRIP = re.compile(r"[\u064B-\u065F\u0670\u0640]")  # diacritics and tatweel
+
+
+def normalise_arabic(text: str) -> str:
+    return _AR_STRIP.sub("", text).translate(_AR_FOLD)
 
 
 def _tokens(header: str) -> list[str]:
@@ -92,14 +99,18 @@ def header_pii(header: str) -> PiiType | None:
             return pii
     if ("name" in tokens and _PERSON_WORDS & set(tokens)) or "surname" in tokens:
         return "name"
+    if tokens and set(tokens) <= _PERSON_WORDS:  # "Buyer", "Owner", "Tenant"
+        return "name"
+    arabic = normalise_arabic(header)
     for pii, words in _ARABIC:
-        if any(w in header for w in words):
+        if any(w in arabic for w in words):
             return pii
     return None
 
 
 def header_quasi(header: str) -> bool:
-    return bool(_QUASI & set(_tokens(header))) or any(w in header for w in _QUASI_AR)
+    arabic = normalise_arabic(header)
+    return bool(_QUASI & set(_tokens(header))) or any(w in arabic for w in _QUASI_AR)
 
 
 # --- value validators --------------------------------------------------------

@@ -3,7 +3,7 @@ import { useParams } from "react-router";
 
 import { LEVELS, type ClassifiedColumn, type Level, type PiiType } from "../api";
 import { useClassifyColumn, useDataset, useMarkReviewed, useWorkspace } from "../queries";
-import { LEVEL_LABELS, LEVEL_SHORT, PII_LABELS, levelRank } from "../sensitivity";
+import { LEVEL_LABELS, LEVEL_SHORT, PII_LABELS, needsReason } from "../sensitivity";
 import { Shell } from "./Shell";
 import { buttonClass, ErrorScreen, Loading, secondaryButtonClass } from "./ui";
 
@@ -98,7 +98,7 @@ export default function DatasetPage() {
   const ds = dataset.data;
 
   function change(column: ClassifiedColumn, classification: Level, pii_type: PiiType | null) {
-    if (levelRank(classification) < levelRank(column.detected_classification)) {
+    if (needsReason(column, classification, pii_type)) {
       setPending({ column, classification, pii_type });
       return;
     }

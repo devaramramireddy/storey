@@ -266,3 +266,30 @@ async def test_other_workspace_datasets_are_hidden(
         f"/workspaces/{other}/uploads/{upload_id}/confirm", json=body(), headers=auth("token-bob")
     )
     assert response.status_code == 404
+
+
+async def test_pinning_fills_missing_classifications_fail_closed(
+    client: httpx.AsyncClient, session: AsyncSession, tmp_path: Path
+) -> None:
+    from storey_api.models import DatasetColumn, SnapshotColumn
+
+    ws = await workspace(client)
+    upload_id = await ready_upload(client, session, tmp_path, ws)
+    await confirm(client, ws, upload_id, body())
+    dataset = await session.get_one(Dataset, (await session.get_one(Upload, upload_id)).dataset_id)
+    old, _ = await make_snapshots(session, dataset, 2)
+    session.add(
+        SnapshotColumn(
+            snapshot_id=old.id, position=0, name="mystery", original_name="mystery", type="string"
+        )
+    )
+    await session.flush()
+    await client.post(
+        f"/workspaces/{ws}/datasets/{dataset.id}/pin",
+        json={"snapshot_id": str(old.id)},
+        headers=auth(),
+    )
+    row = (
+        await session.scalars(select(DatasetColumn).where(DatasetColumn.name == "mystery"))
+    ).one()
+    assert (row.classification, row.reviewed) == ("restricted", False)

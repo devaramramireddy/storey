@@ -216,3 +216,56 @@ async def test_mark_all_reviewed(client: httpx.AsyncClient, session: AsyncSessio
     assert (
         await session.scalars(select(AuditEvent).where(AuditEvent.action == "dataset.review"))
     ).one()
+
+
+# --- M1.2 review fixes -----------------------------------------------------
+
+
+async def test_clearing_detected_pii_type_needs_a_reason(
+    client: httpx.AsyncClient, session: AsyncSession
+) -> None:
+    ws, dataset = await setup(client, session)
+    body = {"classification": "confidential", "pii_type": None}
+    response = await patch(client, ws, dataset, "email", body)
+    assert response.status_code == 422
+    assert "personal data" in response.text
+    ok = await patch(client, ws, dataset, "email", {**body, "reason": "Generic team mailbox"})
+    assert ok.status_code == 200
+
+
+async def test_level_below_pii_minimum_needs_a_reason(
+    client: httpx.AsyncClient, session: AsyncSession
+) -> None:
+    ws, dataset = await setup(client, session)
+    body = {"classification": "public", "pii_type": "national_id"}
+    assert (await patch(client, ws, dataset, "lead_id", body)).status_code == 422
+    ok = await patch(client, ws, dataset, "lead_id", {**body, "reason": "Masked test numbers"})
+    assert ok.status_code == 200
+
+
+async def test_only_owner_can_lower_a_restricted_column(
+    client: httpx.AsyncClient, session: AsyncSession
+) -> None:
+    ws, dataset = await setup(client, session)
+    session.add(
+        DatasetColumn(
+            dataset_id=dataset.id,
+            name="eid",
+            type="string",
+            classification="restricted",
+            pii_type="national_id",
+            detected_classification="restricted",
+            detected_pii_type="national_id",
+            source="detected",
+            reviewed=False,
+        )
+    )
+    await client.get("/me", headers=auth("token-bob"))
+    bob = (await session.scalars(select(User).where(User.oidc_sub == "bob"))).one()
+    session.add(Membership(user_id=bob.id, workspace_id=ws, role=Role.EDITOR))
+    await session.flush()
+    body = {"classification": "confidential", "pii_type": "national_id", "reason": "Partly masked"}
+    editor = await patch(client, ws, dataset, "eid", body, "token-bob")
+    assert editor.status_code == 403
+    assert "Only a workspace owner" in editor.text
+    assert (await patch(client, ws, dataset, "eid", body)).status_code == 200

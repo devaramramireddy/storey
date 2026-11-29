@@ -24,7 +24,7 @@ from storey_api.models import (
 )
 from storey_api.uploads import EDITORS, UploadOut, get_upload_for, to_out
 from storey_ingest.schema import ColumnType
-from storey_privacy.levels import Level, PiiType, level_rank
+from storey_privacy.levels import PII_LEVEL, Level, PiiType, level_rank
 
 router = APIRouter()
 READERS = (Role.OWNER, Role.EDITOR, Role.STEWARD)
@@ -309,6 +309,35 @@ async def list_snapshots(
     return [s for s in [await _snapshot_out(session, i) for i in ids] if s is not None]
 
 
+async def ensure_classified(
+    session: SessionDep, dataset_id: uuid.UUID, snapshot_id: uuid.UUID
+) -> None:
+    """Every live column needs a classification; unknown ones fail closed (ADR 0015)."""
+    known = {
+        name.lower()
+        for name in await session.scalars(
+            select(DatasetColumn.name).where(DatasetColumn.dataset_id == dataset_id)
+        )
+    }
+    for column in await session.scalars(
+        select(SnapshotColumn).where(SnapshotColumn.snapshot_id == snapshot_id)
+    ):
+        if column.name.lower() in known:
+            continue
+        session.add(
+            DatasetColumn(
+                dataset_id=dataset_id,
+                name=column.name,
+                type=column.type,
+                classification="restricted",
+                detected_classification="restricted",
+                source="detected",
+                reviewed=False,
+            )
+        )
+    await session.flush()
+
+
 class PinBody(BaseModel):
     snapshot_id: uuid.UUID
 
@@ -329,6 +358,7 @@ async def pin_snapshot(
         raise unprocessable("That snapshot does not belong to this dataset")
     dataset.pinned_snapshot_id = snapshot.id
     dataset.current_snapshot_id = snapshot.id
+    await ensure_classified(session, dataset.id, snapshot.id)
     await audit.record(
         session,
         "dataset.pin",
@@ -357,6 +387,8 @@ async def unpin_snapshot(
     )
     dataset.pinned_snapshot_id = None
     dataset.current_snapshot_id = latest  # back to "latest by default" (ING-6)
+    if latest is not None:
+        await ensure_classified(session, dataset.id, latest)
     await audit.record(
         session,
         "dataset.unpin",
@@ -383,6 +415,19 @@ class ClassifyBody(BaseModel):
     reason: str | None = None
 
 
+def classification_needs_reason(
+    column: DatasetColumn, level: str, pii_type: str | None
+) -> str | None:
+    """ADR 0015: changes that make a column look less sensitive must be justified."""
+    if level_rank(level) < level_rank(column.detected_classification):
+        return "This column is less sensitive than detected."
+    if column.detected_pii_type and pii_type != column.detected_pii_type:
+        return "This removes or changes the personal data we detected."
+    if pii_type and level_rank(level) < level_rank(PII_LEVEL[pii_type]):  # type: ignore[index]
+        return "This level is below what this kind of personal data needs."
+    return None
+
+
 @router.patch("/workspaces/{workspace_id}/datasets/{dataset_id}/columns/{column_name}")
 async def classify_column(
     dataset_id: uuid.UUID,
@@ -403,11 +448,15 @@ async def classify_column(
     if column is None:
         raise HTTPException(404, "Column not found")
     reason = " ".join((body.reason or "").split())
-    lowered = level_rank(body.classification) < level_rank(column.detected_classification)
-    if lowered and not 5 <= len(reason) <= 500:
-        raise unprocessable(
-            "Explain why this column is less sensitive than detected (5 to 500 characters)"
-        )
+    if (
+        (column.classification == "restricted" or column.detected_classification == "restricted")
+        and body.classification != "restricted"
+        and membership.role != Role.OWNER
+    ):
+        raise HTTPException(403, "Only a workspace owner can lower a restricted column")
+    problem = classification_needs_reason(column, body.classification, body.pii_type)
+    if problem and not 5 <= len(reason) <= 500:
+        raise unprocessable(f"{problem} Explain why (5 to 500 characters).")
     details = {
         "column": column.name,
         "from": column.classification,

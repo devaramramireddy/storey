@@ -443,3 +443,33 @@ async def test_sweep_fails_stuck_uploads(ctx: dict[str, Any], session: AsyncSess
     await sweep_stuck_uploads(ctx)
     assert (await reload(session, stuck)).status == "failed"
     assert (await reload(session, fresh)).status == "processing"
+
+
+async def test_new_pii_under_a_user_override_goes_back_to_review(
+    ctx: dict[str, Any], session: AsyncSession
+) -> None:
+    dataset = await build(ctx, session, b"lead_id,notes\nLD1,hello\nLD2,world\n")
+    cols = await dataset_columns(session, dataset)
+    cols["notes"].classification = "public"
+    cols["notes"].source = "user"
+    cols["notes"].reviewed = True
+    await session.flush()
+
+    await build(
+        ctx, session, b"lead_id,notes\nLD1,a@example.com\nLD2,b@example.com\n", like=dataset
+    )
+    cols = await dataset_columns(session, dataset)
+    assert cols["notes"].classification == "public"  # the user's choice is kept...
+    assert cols["notes"].detected_pii_type == "email"
+    assert cols["notes"].reviewed is False  # ...but someone must look again
+
+
+async def test_pinned_dataset_keeps_classifications_of_the_live_snapshot(
+    ctx: dict[str, Any], session: AsyncSession
+) -> None:
+    dataset = await build(ctx, session, LEADS)
+    dataset.pinned_snapshot_id = dataset.current_snapshot_id
+    await session.flush()
+    await build(ctx, session, b"lead_id\nLD1\n", like=dataset)
+    cols = await dataset_columns(session, dataset)
+    assert "email" in cols  # still live in the pinned snapshot

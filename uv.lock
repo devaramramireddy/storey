@@ -10,6 +10,7 @@ resolution-markers = [
 members = [
     "storey",
     "storey-api",
+    "storey-formula",
     "storey-ingest",
     "storey-privacy",
     "storey-worker",
@@ -1029,6 +1030,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/01/e1/2069291243c926a2ff1cd706c7f3eeb9b62144bf60f77c9fb9ff2fb26bd3/iniconfig-2.3.1.tar.gz", hash = "sha256:67f4b9c50da0dedf52af349e7749a80a9057a5031199791b906c3bb3ae878960", size = 21209, upload-time = "2026-10-06T22:48:38.076Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/56/43/4ca9e49d27a1fcf6bece6f6aec0ea46bb9112489b93d4b688fb415457bdb/iniconfig-2.3.1-py3-none-any.whl", hash = "sha256:9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7", size = 7552, upload-time = "2026-10-06T22:48:36.959Z" },
+]
+
+[[package]]
+name = "lark"
+version = "1.3.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/da/34/28fff3ab31ccff1fd4f6c7c7b0ceb2b6968d8ea4950663eadcb5720591a0/lark-1.3.1.tar.gz", hash = "sha256:b426a7a6d6d53189d318f2b6236ab5d6429eaf09259f1ca33eb716eed10d2905", size = 382732, upload-time = "2025-10-27T18:25:56.653Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/82/3d/14ce75ef66813643812f3093ab17e46d3a206942ce7376d31ec2d36229e7/lark-1.3.1-py3-none-any.whl", hash = "sha256:c629b661023a014c37da873b4ff58a817398d12635d3bbb2c5a03be7fe5d1e12", size = 113151, upload-time = "2025-10-27T18:25:54.882Z" },
 ]
 
 [[package]]
@@ -2105,6 +2115,15 @@ asyncio = [
 ]
 
 [[package]]
+name = "sqlglot"
+version = "30.35.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/e2/4d/4d544c0ecc71c6decd643297c9ca8150aaa3477e285ccc50bc7549b1eb04/sqlglot-30.35.0.tar.gz", hash = "sha256:cca0d94bd12026184b0ba9f0f9c78a34a932d730a598de7893de448debb0149d", size = 6295274, upload-time = "2026-11-24T20:15:24.424Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/13/4e/71e145862b2925aea5020d19fcf47a4a2683cf6a3ff5cdd1e296aad7e552/sqlglot-30.35.0-py3-none-any.whl", hash = "sha256:136757a9845f4225f25613b26fc4e778e679c7a40b15bcc9b84e61bfc50c6dd8", size = 846417, upload-time = "2026-11-24T20:15:22.11Z" },
+]
+
+[[package]]
 name = "starlette"
 version = "1.10.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2123,6 +2142,7 @@ version = "0.0.0"
 source = { virtual = "." }
 dependencies = [
     { name = "storey-api" },
+    { name = "storey-formula" },
     { name = "storey-ingest" },
     { name = "storey-privacy" },
     { name = "storey-worker" },
@@ -2145,6 +2165,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "storey-api", editable = "apps/api" },
+    { name = "storey-formula", editable = "packages/formula" },
     { name = "storey-ingest", editable = "packages/ingest" },
     { name = "storey-privacy", editable = "packages/privacy" },
     { name = "storey-worker", editable = "apps/worker" },
@@ -2204,6 +2225,21 @@ requires-dist = [
 ]
 
 [[package]]
+name = "storey-formula"
+version = "0.0.0"
+source = { editable = "packages/formula" }
+dependencies = [
+    { name = "lark" },
+    { name = "sqlglot" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "lark", specifier = ">=1.2" },
+    { name = "sqlglot", specifier = ">=26" },
+]
+
+[[package]]
 name = "storey-ingest"
 version = "0.0.0"
 source = { editable = "packages/ingest" }
@@ -2240,6 +2276,7 @@ dependencies = [
     { name = "pydantic-settings" },
     { name = "storey-api" },
     { name = "storey-ingest" },
+    { name = "storey-privacy" },
 ]
 
 [package.metadata]
@@ -2248,6 +2285,7 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "storey-api", editable = "apps/api" },
     { name = "storey-ingest", editable = "packages/ingest" },
+    { name = "storey-privacy", editable = "packages/privacy" },
 ]
 
 [[package]]

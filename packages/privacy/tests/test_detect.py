@@ -123,3 +123,29 @@ def test_nationality_is_a_quasi_identifier() -> None:
 def test_price_column_is_internal() -> None:
     result = detect_column("price_aed", column("transactions.price_aed"))
     assert (result.level, result.pii_type) == ("internal", None)
+
+
+@pytest.mark.parametrize(
+    ("name", "pii"),
+    [
+        ("الإسم", "name"),
+        ("إسم العميل", "name"),
+        ("بريد إلكتروني", "email"),
+        ("رقم الهويه", "national_id"),
+        ("ھاتف", "phone"),
+        ("الاسـم", "name"),  # tatweel
+    ],
+)
+def test_arabic_spelling_variants(name: str, pii: str) -> None:
+    assert detect_column(name, ["x"]).pii_type == pii
+
+
+@pytest.mark.parametrize("name", ["Buyer", "Owner", "Tenant", "Landlord", "Contact", "Agent"])
+def test_person_word_headers_are_names(name: str) -> None:
+    result = detect_column(name, ["Aisha Rahman", "Omar Haddad"])
+    assert (result.pii_type, result.confidence) == ("name", "medium")
+
+
+def test_person_word_with_other_words_is_not_a_name() -> None:
+    assert detect_column("Buyer nationality", ["India"]).pii_type is None
+    assert detect_column("Owner count", ["3"]).pii_type is None

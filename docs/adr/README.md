@@ -18,6 +18,7 @@ Significant or hard-to-reverse decisions. One file per decision, numbered, never
 | [0012](0012-file-storage.md) | Local file storage behind a Storage interface | Accepted |
 | [0013](0013-upload-scanning.md) | Pluggable upload scanning with built-in safety checks | Accepted |
 | [0014](0014-pii-detection-rules.md) | Rule-based PII detection for tabular columns | Accepted |
+| [0015](0015-classification-invariants.md) | Classification rules that publishing relies on | Accepted |
 
 ## Template
 
