@@ -33,10 +33,37 @@ Then open http://localhost:5173, choose **Create an account**, and create your f
 | `make lint` | ruff, ESLint and Prettier checks |
 | `make typecheck` | mypy (strict) and tsc |
 | `make test` | pytest (needs `make infra-up`) and Vitest |
-| `make e2e` | Playwright sign-up flow (needs `make infra-up && make migrate`) |
+| `make e2e` | Playwright end-to-end tests, including the M1 exit flow (needs `make infra-up && make migrate`) |
 | `make infra-up` / `make infra-down` / `make infra-check` | manage the Docker dev stack |
 | `make migrate` | apply Alembic migrations |
 | `make samples` | regenerate the synthetic real estate datasets |
+
+## Try it with sample data
+
+Synthetic files (no real people or companies) are in `samples/real-estate/data/`:
+
+| File | What it shows |
+|---|---|
+| `storey-sample.xlsx` | One sheet per table: Projects, Listings, Transactions, Leads |
+| `transactions.csv` | 20,000 sales (price, unit type, bedrooms, date) |
+| `listings.csv`, `projects.csv` | More tables to relate in the model |
+| `leads.csv` | Synthetic personal data (names, `@example.com` emails, `+971 50 000` phones) to see PII detection |
+| `storey-edge-cases.xlsx` | Merged headers, several tables per sheet, totals rows, Excel serial dates |
+
+1. **Upload data** → choose `storey-sample.xlsx` → pick the Transactions sheet → **Create dataset**. Repeat for Leads.
+2. Open Leads: personal data is flagged. Check the columns and choose **Mark all as reviewed**.
+3. **Model** → add measures, for example `SUM([price_aed])`, `COUNT([txn_id])`, `DIVIDE([Total Sales], [Deals])`.
+4. **New dashboard** → add a KPI, bar chart, filter and a second page. Changes save automatically.
+
+## Publishing
+
+In the editor choose **Publish**:
+
+- **Who can see it:** workspace members, invited people (by email), or public (anyone with the link).
+- **Minimum group size:** groups with fewer rows than this (at least 5) are hidden.
+- **Check privacy** blocks restricted, personal or unreviewed columns that would be shown, and asks you to confirm tables that list individual rows.
+
+Publishing precomputes every chart for every filter choice (ADR 0016), so viewers never query your data. Public links are `/p/<slug>`; invited and private links are `/v/<slug>` and need sign-in. **Unpublish** removes the published data at once.
 
 ## Layout
 

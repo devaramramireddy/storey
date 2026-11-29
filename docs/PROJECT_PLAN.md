@@ -330,6 +330,8 @@ There are no dates. Each milestone ends with its exit criteria met and a short d
 
 **Discovery rule:** talk to 10 potential real estate users before M1 is finished.
 
+**M1 status (2026-11-29):** built and covered by `tests/e2e/m1-exit.spec.ts` (the exit criteria above, with the public link's first value under 2 s). Decisions made on the way: published extracts are precomputed per filter choice, so published dropdowns are single-choice and date ranges become presets (ADR 0016); invited links require a verified email; fonts are self-hosted (ADR 0011). Carried forward: CSP with the first hosted web server, builder rate limits and body caps, email verification in the hosted realm, and the discovery interviews.
+
 ### M2: Chat on dashboards
 
 - LiteLLM gateway integration with provider settings and BYO keys

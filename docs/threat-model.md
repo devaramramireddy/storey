@@ -43,23 +43,25 @@ Method: STRIDE per component, plus the OWASP Top 10 for LLM Applications (2025).
 
 | Component | Threat | Control | Status |
 |---|---|---|---|
-| Web SPA | **S** Token theft via XSS | Tokens in memory only, strict CSP, React escaping, no `dangerouslySetInnerHTML` on user content | M0 (memory tokens), M1 (CSP) |
+| Web SPA | **S** Token theft via XSS | Tokens in memory only (silent sign-in restores sessions on reload), React escaping, markdown rendered as React elements (no raw HTML), strict CSP | M0/M1 done (memory tokens, escaping); CSP with the first hosted web server |
 | Web SPA | **T** Client-side role bypass | All authorization enforced in API (AUTH-3) | M0 |
 | API | **S** Forged or replayed tokens | RS256 only, issuer/audience/expiry checks, JWKS cache with refetch on unknown `kid`, `alg=none`/HS rejected | M0 |
 | API | **E** Cross-workspace access (IDOR) | Every workspace route checks membership; non-members get 404; workspace_id on every owned row | M0 |
 | API | **R** User denies a sensitive action | Append-only audit in the same transaction as the action, with request ID, IP and user agent | M0 |
-| API | **D** Request flooding | Rate limits in Valkey, request size limits | M1 (builder), M2 (public chat) |
+| API | **D** Request flooding | Rate limits in Valkey (public viewer: 60/min per IP), upload size limits, 4 concurrent DuckDB sessions | M1 done (public viewer); builder limits and JSON body caps Later; M2 (public chat) |
 | API | **I** Verbose errors leak internals | Generic 500 body, structured logs server-side, security headers | M0 |
 | PostgreSQL | **T** Audit tampering | Trigger rejects UPDATE/DELETE on `audit_event`; app role without DDL rights in production | M0 (trigger), Later (role split) |
 | PostgreSQL | **I** Database exposed | Private network only; credentials from env/secret store | M0 (dev), Later (prod) |
-| Worker | **T/E** Malicious upload (macro, zip bomb, parser exploit) | Isolated worker, size limits, no macro execution, virus scan, parse timeouts | M1 (ING-7, ING-8) |
-| Semantic/DuckDB | **T/E** SQL injection | Only compiler-generated SELECT; identifiers quoted by SQLGlot; no user SQL | M1 |
-| Semantic/DuckDB | **I** Reading files outside the snapshot | `enable_external_access=false`, `lock_configuration=true`, read-only sessions | M1 |
-| Semantic/DuckDB | **D** Expensive query | Memory limit and per-query timeout | M1 |
-| Publication | **I** PII or small groups in a public extract | Privacy check: restricted/PII columns blocked, k ≥ 5 suppression, row-level preview confirmation | M1 (PUB-3) |
+| Worker | **T/E** Malicious upload (macro, zip bomb, parser exploit) | Parsing in a child process with timeout and memory limit, size limits, no macro execution, scanner hook | M1 done (ING-7, ING-8); malware signatures Later (ADR 0013) |
+| Semantic/DuckDB | **T/E** SQL injection | Only compiler-generated SELECT; identifiers quoted by SQLGlot; formulas parsed by Lark, never eval; single-statement check | M1 done |
+| Semantic/DuckDB | **I** Reading files outside the snapshot | `allowed_paths` limited to the snapshot, `enable_external_access=false`, `lock_configuration=true`, read-only sessions | M1 done |
+| Semantic/DuckDB | **D** Expensive query | Memory limit, 10 s interrupt, at most 4 sessions (20 s queue timeout), fan-out joins refused | M1 done |
+| Publication | **I** PII or small groups in a public extract | Privacy check: restricted/PII/unreviewed columns blocked; k ≥ 5 suppression via hidden row counts; row-level confirmation; viewers read only a precomputed extract with no dataset ids or formulas (ADR 0016) | M1 done (PUB-1..4) |
+| Publication | **S/I** Someone opens an invited link with another person's address | Grants match only when the IdP says the email is verified; members always allowed; other viewers get 404 | M1 done; production realm must enable email verification |
+| Web viewer | **I** Third-party requests reveal viewers' IPs | Fonts self-hosted (ADR 0011); no external scripts or analytics | M1 done |
 | Agent / LiteLLM | **I** Confidential data sent to retaining provider | Classification routing in API (LLM-4) | M2 |
 | Agent / LiteLLM | **D** Token-budget exhaustion | Per-dashboard monthly budget, per-IP/session limits | M2 (CHT-6) |
-| Keycloak | **S** Credential stuffing | Brute-force detection, password policy; MFA option | M0 (dev defaults), M1 (policy) |
+| Keycloak | **S** Credential stuffing | Brute-force detection, password policy; MFA option | M0 (dev defaults); production policy before hosting |
 | Secrets | **I** Secrets committed | gitleaks in pre-commit and CI; `.env.example` placeholders only | M0 |
 | Supply chain | **T** Malicious dependency | Lockfiles, pip-audit, pnpm audit, actions pinned to SHAs, licence review | M0 |
 
@@ -78,12 +80,16 @@ Method: STRIDE per component, plus the OWASP Top 10 for LLM Applications (2025).
 | LLM09 Misinformation | Provenance on every answer, Verified/Exploratory badge, refusal of unsupported causal claims | M2, M3 |
 | LLM10 Unbounded consumption | Rate limits, token budgets, max tokens per call, timeouts | M2 |
 
-## 5. Residual risks (M0)
+## 5. Residual risks (after M1)
 
 | Risk | Owner | Plan |
 |---|---|---|
 | Dev Keycloak runs `start-dev` over HTTP | Rami | Production config with TLS and hardened realm before any hosted environment |
 | Single Postgres role owns schema and data, so it could disable the audit trigger (ADR 0008) | Rami | Split migration (owner) and runtime (`INSERT, SELECT` on `audit_event`) roles before first hosted environment |
-| No CSP yet on the web app | Rami | Add in M1 with the viewer bundle |
+| No CSP yet on the web app (there is no production web server in M1; Vite serves dev) | Rami | Add a strict CSP with the first hosted web server, before any public link is shared |
 | Audit deletion for data-subject requests undefined | Rami | Design with workspace deletion (§8.2) |
 | Built-in upload scanner has no malware signatures (ADR 0013) | Rami | Enable clamd or a cloud scanner before hosted launch |
+| Dev realm does not verify emails, so invited links work only for workspace members in dev | Rami | Enable email verification with SMTP in the hosted realm |
+| Public rate limit keys on the socket IP | Rami | Trust X-Forwarded-For only from the deployment's proxy |
+| Published extracts are plain files on local disk | Rami | Move to encrypted object storage with the hosted environment (ADR 0012) |
+| Builder API has no per-user rate limits or JSON body caps | Rami | Add with the hosted environment |
