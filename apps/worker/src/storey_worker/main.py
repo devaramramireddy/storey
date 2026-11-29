@@ -10,6 +10,7 @@ from storey_api.storage import LocalStorage
 from storey_ingest.scan import BuiltinScanner, ClamdScanner, Scanner
 from storey_worker.jobs import (
     MISSING_RETRIES,
+    build_publication,
     build_snapshot,
     ingest_upload,
     ping,
@@ -46,6 +47,7 @@ class WorkerSettings:
         ping,
         func(ingest_upload, max_tries=MISSING_RETRIES),
         func(build_snapshot, max_tries=MISSING_RETRIES),
+        func(build_publication, max_tries=1),
     ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(sweep_stuck_uploads, minute=set(range(0, 60, 5)), run_at_startup=False)

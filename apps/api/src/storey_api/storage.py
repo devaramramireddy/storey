@@ -27,6 +27,9 @@ class LocalStorage:
     ) -> Path:
         return self._path("snapshots", str(workspace_id), str(dataset_id), f"{snapshot_id}.parquet")
 
+    def extract_path(self, workspace_id: uuid.UUID, publication_id: uuid.UUID) -> Path:
+        return self._path("publications", str(workspace_id), str(publication_id), "extract.json")
+
     @contextmanager
     def open_write(self, path: Path) -> Iterator[BinaryIO]:
         """Write to a temp file and rename into place, so readers never see partial files."""

@@ -267,3 +267,172 @@ async def test_viewer_cannot_check(
     session.add(Membership(user_id=bob.id, workspace_id=setup["ws"], role=Role.VIEWER))
     await session.flush()
     assert (await check(client, setup, token="token-bob")).status_code == 403
+
+
+# --- publish / unpublish ------------------------------------------------------
+
+from api_support import FakeQueue  # noqa: E402
+
+from storey_api.models import AuditEvent, Publication, PublicationGrant  # noqa: E402
+
+
+async def publish(
+    client: httpx.AsyncClient, s: dict[str, Any], body: dict[str, Any]
+) -> httpx.Response:
+    return await client.post(
+        f"/workspaces/{s['ws']}/dashboards/{s['d']['id']}/publish", json=body, headers=auth()
+    )
+
+
+def source_bar(ds: str) -> dict[str, Any]:
+    return {
+        "id": "b2",
+        "type": "bar",
+        "dataset_id": ds,
+        "measures": ["Leads"],
+        "dimension": "source",
+    }
+
+
+async def test_publish_is_blocked_by_privacy_issues(
+    client: httpx.AsyncClient, setup: dict[str, Any], queue: FakeQueue
+) -> None:
+    await save_widgets(
+        client,
+        setup,
+        [
+            {
+                "id": "b1",
+                "type": "bar",
+                "dataset_id": setup["ds"],
+                "measures": ["Leads"],
+                "dimension": "email",
+            }
+        ],
+    )
+    response = await publish(client, setup, {"visibility": "public", "k": 5})
+    assert response.status_code == 422
+    assert response.json()["detail"]["issues"][0]["column"] == "email"
+    assert queue.jobs == []
+
+
+async def test_publish_queues_the_extract_and_keeps_the_slug(
+    client: httpx.AsyncClient, setup: dict[str, Any], queue: FakeQueue, session: AsyncSession
+) -> None:
+    await save_widgets(client, setup, [source_bar(setup["ds"])])
+    first = await publish(client, setup, {"visibility": "public", "k": 5})
+    assert first.status_code == 202
+    body = first.json()
+    assert (
+        len(body["slug"]) == 22
+        and body["status"] == "building"
+        and body["url"] == f"/p/{body['slug']}"
+    )
+    pub = (await session.scalars(select(Publication))).one()
+    assert queue.jobs[-1] == ("build_publication", (str(pub.id),))
+    assert pub.spec["pages"][0]["widgets"][0]["id"] == "b2"
+    again = await publish(
+        client,
+        setup,
+        {
+            "visibility": "invited",
+            "k": 7,
+            "emails": ["Bob@Example.com", "bob@example.com", "eve@example.com"],
+        },
+    )
+    assert again.json()["slug"] == body["slug"]
+    assert again.json()["url"] == f"/v/{body['slug']}"
+    grants = sorted((await session.scalars(select(PublicationGrant.email))).all())
+    assert grants == ["bob@example.com", "eve@example.com"]
+    assert (
+        await session.scalars(select(AuditEvent).where(AuditEvent.action == "publication.publish"))
+    ).all()
+
+
+async def test_invited_needs_emails_and_k_is_at_least_five(
+    client: httpx.AsyncClient, setup: dict[str, Any]
+) -> None:
+    await save_widgets(client, setup, [source_bar(setup["ds"])])
+    assert (await publish(client, setup, {"visibility": "invited", "k": 5})).status_code == 422
+    assert (await publish(client, setup, {"visibility": "public", "k": 2})).status_code == 422
+    assert (
+        await publish(client, setup, {"visibility": "invited", "k": 5, "emails": ["not-an-email"]})
+    ).status_code == 422
+
+
+async def test_row_level_tables_need_confirmation_when_public(
+    client: httpx.AsyncClient, setup: dict[str, Any]
+) -> None:
+    await save_widgets(
+        client,
+        setup,
+        [
+            {
+                "id": "t1",
+                "type": "table",
+                "dataset_id": setup["ds"],
+                "dimensions": ["source"],
+                "measures": [],
+            }
+        ],
+    )
+    blocked = await publish(client, setup, {"visibility": "public", "k": 5})
+    assert blocked.status_code == 422
+    assert "row" in blocked.text.lower()
+    assert (
+        await publish(client, setup, {"visibility": "public", "k": 5, "confirm_row_level": True})
+    ).status_code == 202
+    assert (await publish(client, setup, {"visibility": "private", "k": 5})).status_code == 202
+
+
+async def test_unpublish_removes_the_extract(
+    client: httpx.AsyncClient, setup: dict[str, Any], session: AsyncSession, tmp_path: Path
+) -> None:
+    await save_widgets(client, setup, [source_bar(setup["ds"])])
+    await publish(client, setup, {"visibility": "public", "k": 5})
+    pub = (await session.scalars(select(Publication))).one()
+    extract = tmp_path / "extract.json"
+    extract.write_text("{}")
+    pub.extract_path, pub.status = str(extract), "live"
+    await session.flush()
+    status = (
+        await client.get(
+            f"/workspaces/{setup['ws']}/dashboards/{setup['d']['id']}/publication", headers=auth()
+        )
+    ).json()
+    assert status["status"] == "live" and status["visibility"] == "public"
+    response = await client.delete(
+        f"/workspaces/{setup['ws']}/dashboards/{setup['d']['id']}/publication", headers=auth()
+    )
+    assert response.status_code == 204
+    await session.refresh(pub)
+    assert pub.status == "unpublished" and pub.extract_path is None
+    assert not extract.exists()
+
+
+async def test_check_reports_how_many_filter_combinations_will_be_precomputed(
+    client: httpx.AsyncClient, setup: dict[str, Any]
+) -> None:
+    await save_widgets(
+        client,
+        setup,
+        [
+            source_bar(setup["ds"]),
+            {
+                "id": "f1",
+                "type": "filter",
+                "dataset_id": setup["ds"],
+                "field": "source",
+                "control": "dropdown",
+            },
+        ],
+    )
+    body = (
+        await client.post(
+            f"/workspaces/{setup['ws']}/dashboards/{setup['d']['id']}/publish/check",
+            json={"visibility": "public", "k": 5},
+            headers=auth(),
+        )
+    ).json()
+    assert body["combinations"] >= 2
+    assert body["max_combinations"] == 2000

@@ -501,3 +501,77 @@ async def test_new_snapshot_with_duplicate_keys_breaks_relationship(
     await build(ctx, session, b"project_id,community\nP1,Marina\nP2,JVC\n", like=projects)
     await session.refresh(rel)
     assert rel.error is None
+
+
+async def test_build_publication_writes_a_k_suppressed_extract(
+    ctx: dict[str, Any], session: AsyncSession
+) -> None:
+    import json as _json
+
+    from storey_api.models import Dashboard, Measure, Publication
+    from storey_worker.jobs import build_publication
+
+    rows = b"unit_type,price\n" + b"Villa,100\n" * 6 + b"Apartment,10\n" * 2
+    dataset = await build(ctx, session, rows)
+    session.add(
+        Measure(
+            workspace_id=dataset.workspace_id,
+            dataset_id=dataset.id,
+            name="Deals",
+            formula="COUNT([price])",
+            created_by=dataset.created_by,
+        )
+    )
+    spec = {
+        "version": 1,
+        "title": "S",
+        "theme": {"palette": "storey", "mode": "light", "font": "inter"},
+        "pages": [
+            {
+                "id": "p1",
+                "title": "P",
+                "layout": {"desktop": []},
+                "widgets": [
+                    {
+                        "id": "b1",
+                        "type": "bar",
+                        "dataset_id": str(dataset.id),
+                        "measures": ["Deals"],
+                        "dimension": "unit_type",
+                    }
+                ],
+            }
+        ],
+    }
+    dash = Dashboard(
+        workspace_id=dataset.workspace_id,
+        name="S",
+        spec=spec,
+        revision=1,
+        created_by=dataset.created_by,
+    )
+    session.add(dash)
+    await session.flush()
+    pub = Publication(
+        workspace_id=dataset.workspace_id,
+        dashboard_id=dash.id,
+        slug="s" * 22,
+        visibility="public",
+        status="building",
+        k_threshold=5,
+        spec=spec,
+        published_by=dataset.created_by,
+    )
+    session.add(pub)
+    await session.flush()
+    await build_publication(ctx, str(pub.id))
+    await session.refresh(pub)
+    assert pub.status == "live", pub.error
+    assert pub.suppressed_rows == 1
+    extract = _json.loads(Path(pub.extract_path or "").read_text())
+    assert extract["pages"]["p1"]["results"]["all"]["b1"]["rows"] == [["Villa", 6]]
+    import hashlib
+
+    assert (
+        pub.extract_sha256 == hashlib.sha256(Path(pub.extract_path or "").read_bytes()).hexdigest()
+    )

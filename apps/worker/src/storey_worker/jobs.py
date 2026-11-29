@@ -354,3 +354,54 @@ async def _recheck_relationships(
                 rel.error = problem
     except Exception:
         log.exception("relationship re-check failed for dataset %s", dataset_id)
+
+
+async def build_publication(ctx: dict[str, Any], publication_id: str) -> None:
+    """PUB-1: precompute every widget result per published filter choice (ADR 0016)."""
+    import hashlib
+    import json
+    from datetime import UTC, datetime
+
+    from storey_api.extract import PublishError, build_extract
+    from storey_api.models import Publication
+
+    pid = uuid.UUID(publication_id)
+    storage: LocalStorage = ctx["storage"]
+    async with _sessionmaker(ctx)() as session:
+        pub = await session.get(Publication, pid)
+        if pub is None or pub.status != "building":
+            return
+        model = await load_model(session, pub.workspace_id)
+        spec, k, workspace_id = pub.spec, pub.k_threshold, pub.workspace_id
+
+    async def finish(**fields: Any) -> None:
+        async with _sessionmaker(ctx)() as session, session.begin():
+            row = await session.get_one(Publication, pid)
+            for key, value in fields.items():
+                setattr(row, key, value)
+
+    try:
+        extract = await _in_thread(build_extract, spec, model, k)
+        extract["published_at"] = datetime.now(UTC).isoformat()
+        data = json.dumps(extract, separators=(",", ":"), default=str).encode()
+        path = storage.extract_path(workspace_id, pid)
+
+        def write() -> None:
+            with storage.open_write(path) as f:
+                f.write(data)
+
+        await _in_thread(write)
+        await finish(
+            status="live",
+            extract_path=str(path),
+            extract_sha256=hashlib.sha256(data).hexdigest(),
+            suppressed_rows=int(extract["suppressed"]),
+            error=None,
+        )
+    except PublishError as exc:
+        await finish(status="failed", error=str(exc))
+    except BaseException as exc:
+        log.exception("build_publication failed for %s", publication_id)
+        await finish(status="failed", error="Publishing failed. Please try again.")
+        if not isinstance(exc, Exception):
+            raise
