@@ -1,5 +1,5 @@
-from dataclasses import dataclass, field
-from typing import Literal
+from dataclasses import asdict, dataclass, field
+from typing import Any, Literal
 
 ColumnType = Literal["string", "integer", "decimal", "boolean", "date", "datetime"]
 COLUMN_TYPES: tuple[ColumnType, ...] = (
@@ -42,3 +42,12 @@ class TableProposal:
     column_indexes: list[int] = field(default_factory=list)
     excluded_rows: list[int] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+
+
+def table_to_dict(table: TableProposal) -> dict[str, Any]:
+    return asdict(table)
+
+
+def table_from_dict(data: dict[str, Any]) -> TableProposal:
+    columns = [ColumnProposal(**c) for c in data["columns"]]
+    return TableProposal(**{**data, "columns": columns})

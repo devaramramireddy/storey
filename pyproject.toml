@@ -41,7 +41,7 @@ ignore = []
 known-first-party = ["storey_api", "storey_worker", "storey_ingest"]
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/**" = ["S101", "S105", "S106", "S107", "ASYNC240"]
+"**/tests/**" = ["S101", "S105", "S106", "S107", "ASYNC240", "F811"]
 "samples/**/test_*.py" = ["S101"]
 "scripts/test_*.py" = ["S101"]
 "scripts/check_licences.py" = ["S603", "S607"]  # fixed commands (uv, pnpm) from PATH
@@ -59,6 +59,7 @@ explicit_package_bases = true
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
-addopts = "--import-mode=importlib"
+addopts = "--import-mode=importlib -m 'not slow'"
+markers = ["slow: performance tests, run with `pytest -m slow`"]
 pythonpath = ["apps/api/tests", "samples/real-estate", "scripts"]
 testpaths = ["apps/api/tests", "apps/worker/tests", "packages/ingest/tests", "samples/real-estate", "scripts"]

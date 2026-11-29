@@ -1,0 +1,278 @@
+import hashlib
+import uuid
+from pathlib import Path
+from typing import Any
+
+import polars as pl
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from storey_api.models import (
+    AuditEvent,
+    Dataset,
+    Snapshot,
+    SnapshotColumn,
+    Upload,
+    User,
+    Workspace,
+)
+from storey_api.storage import LocalStorage
+from storey_ingest.scan import BuiltinScanner
+from storey_worker.jobs import build_snapshot, ingest_upload
+
+SAMPLES = Path(__file__).resolve().parents[3] / "samples" / "real-estate" / "data"
+EICAR = ("X5O!P%@AP[4\\PZX54(P^)7CC)7}$" + "EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*").encode()
+
+
+@pytest.fixture
+def ctx(sessionmaker: async_sessionmaker[AsyncSession], tmp_path: Path) -> dict[str, Any]:
+    return {
+        "sessionmaker": sessionmaker,
+        "storage": LocalStorage(tmp_path / "data"),
+        "scanner": BuiltinScanner(),
+    }
+
+
+async def make_upload(
+    ctx: dict[str, Any],
+    session: AsyncSession,
+    data: bytes,
+    filename: str = "sales.csv",
+    like: Dataset | None = None,
+) -> Upload:
+    if like is None:
+        user = User(oidc_sub=f"u-{uuid.uuid4()}", email="u@example.com")
+        session.add(user)
+        await session.flush()
+        ws = Workspace(name="Acme", created_by=user.id)
+        session.add(ws)
+        await session.flush()
+    else:
+        user = await session.get_one(User, like.created_by)
+        ws = await session.get_one(Workspace, like.workspace_id)
+    ext = Path(filename).suffix
+    upload = Upload(
+        workspace_id=ws.id,
+        created_by=user.id,
+        filename=filename,
+        extension=ext,
+        size_bytes=len(data),
+        sha256=hashlib.sha256(data).hexdigest(),
+        status="pending",
+    )
+    session.add(upload)
+    await session.flush()
+    path = ctx["storage"].upload_path(ws.id, upload.id, ext)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return upload
+
+
+async def reload(session: AsyncSession, upload: Upload) -> Upload:
+    await session.refresh(upload)
+    return upload
+
+
+async def confirm(session: AsyncSession, upload: Upload, dataset: Dataset | None = None) -> Dataset:
+    if dataset is None:
+        dataset = Dataset(
+            workspace_id=upload.workspace_id,
+            name=f"ds-{uuid.uuid4()}",
+            created_by=upload.created_by,
+        )
+        session.add(dataset)
+        await session.flush()
+    table = upload.proposal["tables"][0]  # type: ignore[index]
+    upload.confirmation = {
+        "table_key": table["key"],
+        "dataset_id": str(dataset.id),
+        "columns": [
+            {
+                "source": c["name"],
+                "name": c["name"],
+                "type": c["type"],
+                "include": True,
+                "format": c["format"],
+            }
+            for c in table["columns"]
+        ],
+    }
+    upload.status = "building"
+    upload.dataset_id = dataset.id
+    await session.flush()
+    return dataset
+
+
+async def test_csv_upload_gets_a_proposal(ctx: dict[str, Any], session: AsyncSession) -> None:
+    upload = await make_upload(ctx, session, b"city,units\nDubai,5\nAbu Dhabi,7\n")
+    await ingest_upload(ctx, str(upload.id))
+    upload = await reload(session, upload)
+    assert upload.status == "awaiting_confirmation"
+    assert upload.format == "csv"
+    assert upload.proposal is not None
+    [table] = upload.proposal["tables"]
+    assert [(c["name"], c["type"]) for c in table["columns"]] == [
+        ("city", "string"),
+        ("units", "integer"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("data", "filename", "message"),
+    [
+        (b"", "a.csv", "The file is empty"),
+        (EICAR, "a.csv", "blocked by the virus and safety scan"),
+        (b"\x89PNG\r\n\x1a\n" + b"\x00" * 20, "a.csv", "does not match"),
+        (b"just text", "a.pdf", "not supported"),
+    ],
+    ids=["empty", "eicar", "png-as-csv", "pdf"],
+)
+async def test_bad_files_fail_with_plain_message(
+    ctx: dict[str, Any], session: AsyncSession, data: bytes, filename: str, message: str
+) -> None:
+    upload = await make_upload(ctx, session, data, filename)
+    await ingest_upload(ctx, str(upload.id))
+    upload = await reload(session, upload)
+    assert upload.status == "failed"
+    assert upload.error is not None and message in upload.error
+
+
+async def test_unexpected_error_fails_gracefully(
+    ctx: dict[str, Any], session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import storey_worker.jobs as jobs
+
+    def boom(*args: Any) -> None:
+        raise RuntimeError("internal detail")
+
+    monkeypatch.setattr(jobs, "_propose_sync", boom)
+    upload = await make_upload(ctx, session, b"a\n1\n")
+    await ingest_upload(ctx, str(upload.id))
+    upload = await reload(session, upload)
+    assert upload.status == "failed"
+    assert upload.error == "We could not read this file. Please check it and try again."
+
+
+async def test_build_creates_immutable_snapshot(ctx: dict[str, Any], session: AsyncSession) -> None:
+    data = (SAMPLES / "transactions.csv").read_bytes()
+    upload = await make_upload(ctx, session, data, "transactions.csv")
+    await ingest_upload(ctx, str(upload.id))
+    upload = await reload(session, upload)
+    dataset = await confirm(session, upload)
+    await build_snapshot(ctx, str(upload.id))
+
+    upload = await reload(session, upload)
+    assert upload.status == "ready", upload.error
+    await session.refresh(dataset)
+    snapshot = await session.get_one(Snapshot, dataset.current_snapshot_id)
+    assert snapshot.row_count == 20000
+    assert snapshot.source_sha256 == hashlib.sha256(data).hexdigest()
+    assert pl.read_parquet(snapshot.path).height == 20000
+    columns = (
+        await session.scalars(
+            select(SnapshotColumn)
+            .where(SnapshotColumn.snapshot_id == snapshot.id)
+            .order_by(SnapshotColumn.position)
+        )
+    ).all()
+    assert [c.name for c in columns][:2] == ["txn_id", "project_id"]
+    assert (
+        await session.scalars(
+            select(AuditEvent).where(AuditEvent.action == "dataset.snapshot.create")
+        )
+    ).one()
+
+
+async def test_new_version_moves_current_unless_pinned(
+    ctx: dict[str, Any], session: AsyncSession
+) -> None:
+    first = await make_upload(ctx, session, b"a\n1\n")
+    await ingest_upload(ctx, str(first.id))
+    first = await reload(session, first)
+    dataset = await confirm(session, first)
+    await build_snapshot(ctx, str(first.id))
+    await session.refresh(dataset)
+    v1 = dataset.current_snapshot_id
+
+    async def new_version(data: bytes) -> None:
+        upload = await make_upload(ctx, session, data, like=dataset)
+        await ingest_upload(ctx, str(upload.id))
+        upload = await reload(session, upload)
+        await confirm(session, upload, dataset)
+        await build_snapshot(ctx, str(upload.id))
+
+    await new_version(b"a\n1\n2\n")
+    await session.refresh(dataset)
+    v2 = dataset.current_snapshot_id
+    assert v2 != v1
+
+    dataset.pinned_snapshot_id = v2
+    await session.flush()
+    await new_version(b"a\n1\n2\n3\n")
+    await session.refresh(dataset)
+    assert dataset.current_snapshot_id == v2
+    count = len(
+        (await session.scalars(select(Snapshot).where(Snapshot.dataset_id == dataset.id))).all()
+    )
+    assert count == 3
+
+
+async def test_snapshot_rows_cannot_be_changed(ctx: dict[str, Any], session: AsyncSession) -> None:
+    from sqlalchemy import text
+    from sqlalchemy.exc import DBAPIError
+
+    upload = await make_upload(ctx, session, b"a\n1\n")
+    await ingest_upload(ctx, str(upload.id))
+    upload = await reload(session, upload)
+    await confirm(session, upload)
+    await build_snapshot(ctx, str(upload.id))
+    with pytest.raises(DBAPIError, match="immutable"):
+        async with session.begin_nested():
+            await session.execute(text("UPDATE snapshot SET row_count = 0"))
+
+
+async def test_build_with_unknown_column_fails(ctx: dict[str, Any], session: AsyncSession) -> None:
+    upload = await make_upload(ctx, session, b"a\n1\n")
+    await ingest_upload(ctx, str(upload.id))
+    upload = await reload(session, upload)
+    await confirm(session, upload)
+    assert upload.confirmation is not None
+    upload.confirmation = {
+        **upload.confirmation,
+        "columns": [
+            {"source": "zzz", "name": "z", "type": "string", "include": True, "format": None}
+        ],
+    }
+    await session.flush()
+    await build_snapshot(ctx, str(upload.id))
+    upload = await reload(session, upload)
+    assert upload.status == "failed"
+
+
+@pytest.mark.slow
+async def test_50mb_csv_ready_within_60_seconds(ctx: dict[str, Any], session: AsyncSession) -> None:
+    """PROJECT_PLAN §8.4: a 50 MB CSV becomes ready to use in under 60 seconds."""
+    import time
+
+    lines = (SAMPLES / "transactions.csv").read_bytes().splitlines(keepends=True)
+    header, body = lines[0], b"".join(lines[1:])
+    data = header + body * (50 * 1024 * 1024 // len(body) + 1)
+    assert len(data) >= 50 * 1024 * 1024
+
+    started = time.monotonic()
+    upload = await make_upload(ctx, session, data, "big.csv")
+    await ingest_upload(ctx, str(upload.id))
+    upload = await reload(session, upload)
+    await confirm(session, upload)
+    await build_snapshot(ctx, str(upload.id))
+    elapsed = time.monotonic() - started
+
+    upload = await reload(session, upload)
+    assert upload.status == "ready", upload.error
+    dataset = await session.get_one(Dataset, upload.dataset_id)
+    snapshot = await session.get_one(Snapshot, dataset.current_snapshot_id)
+    expected_rows = data.count(b"\n") - 1
+    assert snapshot.row_count == expected_rows
+    print(f"50 MB CSV ({expected_rows} rows) ready in {elapsed:.1f}s")
+    assert elapsed < 60, f"took {elapsed:.1f}s"
