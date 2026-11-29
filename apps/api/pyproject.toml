@@ -17,6 +17,8 @@ dependencies = [
   "storey-ingest",
   "arq>=0.26",
   "storey-privacy",
+  "storey-semantic",
+  "storey-formula",
 ]
 
 [build-system]
@@ -29,3 +31,5 @@ packages = ["src/storey_api"]
 [tool.uv.sources]
 storey-ingest = { workspace = true }
 storey-privacy = { workspace = true }
+storey-semantic = { workspace = true }
+storey-formula = { workspace = true }

@@ -188,3 +188,58 @@ class DatasetColumn(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class CalculatedField(TimestampedId, Base):
+    """Row-level formula column of a dataset (FRM-2)."""
+
+    __tablename__ = "calculated_field"
+
+    dataset_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("dataset.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(63))
+    formula: Mapped[str] = mapped_column(String(2000))
+    type: Mapped[str] = mapped_column(String(20))
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id"))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class Measure(TimestampedId, Base):
+    """Aggregate formula (SEM-2). `version` and `certified` are ready for SEM-5/6 (M3)."""
+
+    __tablename__ = "measure"
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspace.id", ondelete="CASCADE"), index=True
+    )
+    dataset_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("dataset.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(63))
+    description: Mapped[str] = mapped_column(String(500), default="")
+    formula: Mapped[str] = mapped_column(String(2000))
+    format: Mapped[str] = mapped_column(String(10), default="number")
+    decimals: Mapped[int] = mapped_column(Integer, default=0)
+    currency: Mapped[str | None] = mapped_column(String(3))
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    certified: Mapped[bool] = mapped_column(default=False)
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id"))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class Relationship(TimestampedId, Base):
+    __tablename__ = "relationship"
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspace.id", ondelete="CASCADE"), index=True
+    )
+    from_dataset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("dataset.id", ondelete="CASCADE"))
+    from_column: Mapped[str] = mapped_column(String(63))
+    to_dataset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("dataset.id", ondelete="CASCADE"))
+    to_column: Mapped[str] = mapped_column(String(63))
+    cardinality: Mapped[str] = mapped_column(String(20))

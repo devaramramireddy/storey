@@ -7,6 +7,7 @@ from storey_api.config import get_settings
 from storey_api.context import RequestContextMiddleware
 from storey_api.datasets import router as datasets_router
 from storey_api.errors import install_error_handlers
+from storey_api.semantic import router as semantic_router
 from storey_api.uploads import router as uploads_router
 from storey_api.workspaces import router as workspaces_router
 
@@ -41,6 +42,7 @@ def create_app() -> FastAPI:
     app.include_router(workspaces_router)
     app.include_router(uploads_router)
     app.include_router(datasets_router)
+    app.include_router(semantic_router)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

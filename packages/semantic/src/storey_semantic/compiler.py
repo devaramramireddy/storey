@@ -299,3 +299,15 @@ def preview_value(model: SemanticModel, dataset: str, formula: str) -> CompiledQ
         raise QueryError("This formula is a calculated column; preview it as rows")
     select = exp.select(scope.compile(node, "t0").as_("Result", quoted=True)).from_(_view(ds))
     return CompiledQuery(select.sql(dialect=DIALECT), ["Result"])
+
+
+def uniqueness_query(model: SemanticModel, dataset: str, column: str) -> CompiledQuery:
+    """How many rows repeat a value of `column` (0 means it is a valid 'one' side)."""
+    ds = _dataset(model, dataset)
+    col = model.scope(ds).expr(column, "t0")
+    duplicates = exp.Sub(
+        this=exp.Count(this=col),
+        expression=exp.Count(this=exp.Distinct(expressions=[col])),
+    )
+    select = exp.select(duplicates.as_("duplicates", quoted=True)).from_(_view(ds))
+    return CompiledQuery(select.sql(dialect=DIALECT), ["duplicates"])
