@@ -143,3 +143,9 @@ def test_hostile_column_names_are_quoted(con: duckdb.DuckDBPyConnection) -> None
 def test_hostile_string_literals_are_escaped(con: duckdb.DuckDBPyConnection) -> None:
     assert run(con, 'IF([Status] = "it\'s ""x""; DROP TABLE t; --", 1, 0)') == [0, 0, 0]
     assert run(con, "COUNT([City])") == [3]  # table still there
+
+
+def test_plain_division_by_zero_is_blank(con: duckdb.DuckDBPyConnection) -> None:
+    """M1.3 review I3: '/' behaves like DIVIDE, never inf."""
+    assert run(con, "[Price] / [Units]") == [5.0, None, None]
+    assert run(con, "1 / 0 + [Units] * 0") == [None, None, None]

@@ -95,6 +95,13 @@ def test_length_limit() -> None:
 
 
 def test_depth_limit() -> None:
-    with pytest.raises(FormulaError, match="too deeply nested"):
+    with pytest.raises(FormulaError, match="too long or too deeply nested"):
         parse("(" * 51 + "1" + ")" * 51)
     parse("(" * 40 + "1" + ")" * 40)
+
+
+@pytest.mark.parametrize("text", ["1+" * 999 + "1", "-" * 1999 + "1"])
+def test_long_operator_chains_are_formula_errors_not_crashes(text: str) -> None:
+    """M1.3 review I2: no RecursionError escapes."""
+    with pytest.raises(FormulaError, match="too long or too deeply nested"):
+        parse(text)

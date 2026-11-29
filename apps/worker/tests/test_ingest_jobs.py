@@ -473,3 +473,31 @@ async def test_pinned_dataset_keeps_classifications_of_the_live_snapshot(
     await build(ctx, session, b"lead_id\nLD1\n", like=dataset)
     cols = await dataset_columns(session, dataset)
     assert "email" in cols  # still live in the pinned snapshot
+
+
+async def test_new_snapshot_with_duplicate_keys_breaks_relationship(
+    ctx: dict[str, Any], session: AsyncSession
+) -> None:
+    """M1.3 review I7: uniqueness is re-checked when the 'one' side changes."""
+    from storey_api.models import Relationship
+
+    projects = await build(ctx, session, b"project_id,community\nP1,Marina\nP2,JVC\n")
+    sales = await build(ctx, session, b"txn_id,project_id\nT1,P1\n", like=projects)
+    rel = Relationship(
+        workspace_id=projects.workspace_id,
+        from_dataset_id=sales.id,
+        from_column="project_id",
+        to_dataset_id=projects.id,
+        to_column="project_id",
+        cardinality="many_to_one",
+    )
+    session.add(rel)
+    await session.flush()
+
+    await build(ctx, session, b"project_id,community\nP1,Marina\nP1,Again\n", like=projects)
+    await session.refresh(rel)
+    assert rel.error is not None and "only once" in rel.error
+
+    await build(ctx, session, b"project_id,community\nP1,Marina\nP2,JVC\n", like=projects)
+    await session.refresh(rel)
+    assert rel.error is None

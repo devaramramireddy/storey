@@ -336,6 +336,7 @@ async def get_model(membership: Readers, session: SessionDep) -> dict[str, Any]:
                 "to_dataset_id": str(r.to_dataset_id),
                 "to_column": r.to_column,
                 "cardinality": r.cardinality,
+                "error": r.error,
             }
             for r in relationships
         ],
@@ -370,13 +371,14 @@ async def preview_formula(
 ) -> dict[str, Any]:
     model = await load_model(session, membership.workspace_id)
     ds = _model_dataset(model, body.dataset_id)
-    try:
+
+    def plan() -> tuple[str, CompiledQuery]:
         kind = check(parse(body.formula), model.scope(ds).field).kind
-        compiled = (
-            preview_rows(model, ds.id, body.formula)
-            if kind == "column"
-            else preview_value(model, ds.id, body.formula)
-        )
+        compile_ = preview_rows if kind == "column" else preview_value
+        return kind, compile_(model, ds.id, body.formula)
+
+    try:
+        kind, compiled = await run_in_threadpool(plan)
     except (FormulaError, QueryError) as err:
         raise unprocessable(err.message) from None
     result = await _run(compiled, model)
@@ -687,7 +689,8 @@ async def run_query(body: QueryBody, membership: Readers, session: SessionDep) -
         limit=body.limit,
     )
     try:
-        compiled = compile_query(model, query)
+        # Compilation can be CPU-heavy for big models; keep it off the event loop.
+        compiled = await run_in_threadpool(compile_query, model, query)
     except QueryError as err:
         raise unprocessable(err.message) from None
     result = await _run(compiled, model)

@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import polars as pl
 import pytest
 
@@ -213,3 +215,127 @@ def test_kind_mismatch_and_duplicates_are_reported() -> None:
     assert "calculated column can't use aggregates" in messages
     assert "measure needs an aggregate" in messages
     assert "already used" in messages
+
+
+# --- M1.3 review fixes -------------------------------------------------------
+
+
+def test_exponential_calculated_chains_are_refused() -> None:
+    """C1: inlining must not explode; validation and compile refuse quickly."""
+    import time
+
+    from storey_semantic.model import Column, Dataset
+
+    calcs = [CalculatedColumn("c0", "[a]")]
+    for i in range(1, 7):
+        calcs.append(CalculatedColumn(f"c{i}", " + ".join([f"[c{i - 1}]"] * 10)))
+    ds = Dataset(
+        "d",
+        "D",
+        "/x.parquet",
+        [Column("a", "number")],
+        calculated=calcs,
+        measures=[Measure("m", "SUM([c6])")],
+    )
+    started = time.monotonic()
+    errors = SemanticModel([ds], []).validate()
+    assert any("too large" in e.message for e in errors)
+    with pytest.raises(QueryError, match="too large"):
+        compile_query(SemanticModel([ds], []), SemanticQuery(dataset="D", measures=["m"]))
+    assert time.monotonic() - started < 2
+
+
+def test_relationships_must_use_real_columns(model: SemanticModel) -> None:
+    """I4: calculated columns can't be relationship keys."""
+    from storey_semantic.model import Relationship
+
+    broken = SemanticModel(
+        model.datasets, [Relationship("tx", "Price per sqft", "pr", "project_id")]
+    )
+    assert any("real column" in e.message for e in broken.validate())
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("false", False), ("FALSE", False), ("true", True), (False, False), (True, True)],
+)
+def test_boolean_filters_parse_text_strictly(
+    model: SemanticModel, value: str | bool, expected: bool, transactions_df: pl.DataFrame
+) -> None:
+    """I5: the string "false" must not become TRUE."""
+    _, rows = run(
+        model,
+        SemanticQuery(
+            dataset="Transactions", measures=["Deals"], filters=[Filter("Is sold", "eq", [value])]
+        ),
+    )
+    sold = transactions_df.filter(pl.col("status") == "Sold").height
+    assert rows == [(sold if expected else transactions_df.height - sold,)]
+
+
+@pytest.mark.parametrize("value", ["maybe", 1, float("nan"), float("inf"), "nan"])
+def test_bad_filter_values_are_rejected(model: SemanticModel, value: str | float) -> None:
+    field = "Is sold" if (isinstance(value, str) and value == "maybe") or value == 1 else "bedrooms"
+    with pytest.raises(QueryError):
+        compile_query(
+            model,
+            SemanticQuery(
+                dataset="Transactions", measures=["Deals"], filters=[Filter(field, "gt", [value])]
+            ),
+        )
+
+
+def test_own_column_wins_over_dataset_prefix(data_dir: Path) -> None:
+    """I8: a column literally named 'Projects.x' is not shadowed by dataset Projects."""
+    from storey_semantic.model import Column, Dataset
+
+    path = data_dir / "weird.parquet"
+    pl.DataFrame({"Projects.community": ["a", "b"], "v": [1, 2]}).write_parquet(path)
+    weird = Dataset(
+        "w",
+        "Weird",
+        str(path),
+        [Column("Projects.community", "string"), Column("v", "number")],
+        measures=[Measure("Total v", "SUM([v])")],
+    )
+    projects = Dataset("p2", "Projects", str(path), [Column("community", "string")])
+    m = SemanticModel([weird, projects], [])
+    compiled = compile_query(
+        m,
+        SemanticQuery(
+            dataset="Weird",
+            measures=["Total v"],
+            dimensions=[DimensionRef("Projects.community")],
+            sort=[("Projects.community", "asc")],
+        ),
+    )
+    assert executor_for(m).run(compiled.sql).rows == [("a", 1), ("b", 2)]
+
+
+def test_duplicate_keys_on_the_one_side_are_never_joined(data_dir: Path) -> None:
+    """I7: a relationship marked broken (duplicate keys appeared) is not used."""
+    from storey_semantic.model import Column, Dataset, Relationship
+
+    fact = data_dir / "fact.parquet"
+    dim = data_dir / "dim.parquet"
+    pl.DataFrame({"k": ["x", "y"], "v": [1, 2]}).write_parquet(fact)
+    pl.DataFrame({"k": ["x", "x"], "name": ["A", "B"]}).write_parquet(dim)
+    f = Dataset(
+        "f",
+        "Fact",
+        str(fact),
+        [Column("k", "string"), Column("v", "number")],
+        measures=[Measure("Total", "SUM([v])")],
+    )
+    d = Dataset("dm", "Dim", str(dim), [Column("k", "string"), Column("name", "string")])
+    m = SemanticModel(
+        [f, d],
+        [Relationship("f", "k", "dm", "k", "many_to_one", error="Each [k] must appear only once")],
+    )
+    with pytest.raises(QueryError, match="only once"):
+        compile_query(
+            m,
+            SemanticQuery(
+                dataset="Fact", measures=["Total"], dimensions=[DimensionRef("Dim.name")]
+            ),
+        )

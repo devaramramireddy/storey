@@ -82,6 +82,7 @@ async def load_model(session: AsyncSession, workspace_id: uuid.UUID) -> sm.Seman
             str(r.to_dataset_id),
             r.to_column,
             r.cardinality,  # type: ignore[arg-type]
+            r.error,
         )
         for r in await session.scalars(
             select(Relationship).where(Relationship.workspace_id == workspace_id)

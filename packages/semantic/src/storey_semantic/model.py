@@ -6,7 +6,7 @@ from typing import Literal
 
 from sqlglot import exp
 
-from storey_formula.ast import Node
+from storey_formula.ast import BinOp, Call, Neg, Node, Ref
 from storey_formula.check import Field, check
 from storey_formula.compile import to_sql_expr
 from storey_formula.errors import FormulaError
@@ -60,6 +60,7 @@ class Relationship:
     to_dataset: str
     to_column: str
     cardinality: Cardinality = "many_to_one"
+    error: str | None = None  # set when new data broke it (e.g. duplicate keys); never joined
 
 
 @dataclass(frozen=True)
@@ -70,6 +71,14 @@ class ModelError:
 
 
 Definition = Column | CalculatedColumn | Measure
+MAX_EXPANDED = 5000  # nodes after inlining calculated columns and measures
+
+
+def _too_large(name: str) -> FormulaError:
+    return FormulaError(
+        f"[{name}] expands to a formula that is too large: it repeats other calculated "
+        "columns or measures many times. Simplify it."
+    )
 
 
 class Scope:
@@ -82,6 +91,7 @@ class Scope:
         for d in definitions:
             self.defs.setdefault(d.name.lower(), d)
         self._types: dict[str, FType] = {}
+        self._sizes: dict[str, int] = {}
         self._visiting: set[str] = set()
 
     def definition(self, name: str) -> Definition | None:
@@ -106,7 +116,41 @@ class Scope:
                 self._types[key] = check(parse(d.formula), self.field).type
             finally:
                 self._visiting.discard(key)
+            if self.size(d.name) > MAX_EXPANDED:
+                raise _too_large(d.name)
         return Field(d.name, kind, self._types[key])
+
+    def size(self, name: str) -> int:
+        """Nodes after inlining, memoised so deep chains cost linear time (review C1)."""
+        d = self.definition(name)
+        if d is None or isinstance(d, Column):
+            return 1
+        key = d.name.lower()
+        if key not in self._sizes:
+            self._enter(d.name)
+            try:
+                self._sizes[key] = self._node_size(parse(d.formula))
+            finally:
+                self._visiting.discard(key)
+        return self._sizes[key]
+
+    def _node_size(self, node: Node) -> int:
+        if isinstance(node, Ref):
+            return self.size(node.name)
+        if isinstance(node, Neg):
+            return 1 + self._node_size(node.operand)
+        if isinstance(node, BinOp):
+            right = self._node_size(node.right)
+            twice = 2 if node.op == "/" else 1  # safe division repeats the denominator
+            return 1 + self._node_size(node.left) + twice * right
+        if isinstance(node, Call):
+            sizes = [self._node_size(a) for a in node.args]
+            if node.name == "DIVIDE" and len(sizes) == 2:
+                sizes[1] *= 2
+            if node.name in ("MIN", "MAX") and len(sizes) > 1:
+                return 1 + len(sizes) * sum(sizes)  # COALESCE across the others
+            return 1 + sum(sizes)
+        return 1
 
     def expr(self, name: str, alias: str) -> exp.Expression:
         d = self.definition(name)
@@ -114,6 +158,8 @@ class Scope:
             raise FormulaError(f"There is no column or measure called [{name}]")
         if isinstance(d, Column):
             return exp.column(d.name, table=alias, quoted=True)
+        if self.size(d.name) > MAX_EXPANDED:
+            raise _too_large(d.name)
         self._enter(d.name)
         try:
             return to_sql_expr(parse(d.formula), lambda n: self.expr(n, alias))
@@ -195,12 +241,15 @@ class SemanticModel:
                 )
                 continue
             lf, rf = Scope(left).field(rel.from_column), Scope(right).field(rel.to_column)
-            if lf is None or rf is None or lf.kind == "measure" or rf.kind == "measure":
+            real = isinstance(Scope(left).definition(rel.from_column), Column) and isinstance(
+                Scope(right).definition(rel.to_column), Column
+            )
+            if lf is None or rf is None or not real:
                 errors.append(
                     ModelError(
                         left.name,
                         rel.from_column,
-                        "A relationship must join two columns that exist",
+                        "A relationship must join a real column of each dataset",
                     )
                 )
             elif not same_family(lf.type, rf.type):

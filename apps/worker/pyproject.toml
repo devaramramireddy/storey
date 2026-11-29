@@ -8,6 +8,7 @@ dependencies = [
   "storey-api",
   "storey-ingest",
   "storey-privacy",
+  "storey-semantic",
 ]
 
 [build-system]
@@ -21,3 +22,4 @@ packages = ["src/storey_worker"]
 storey-api = { workspace = true }
 storey-ingest = { workspace = true }
 storey-privacy = { workspace = true }
+storey-semantic = { workspace = true }

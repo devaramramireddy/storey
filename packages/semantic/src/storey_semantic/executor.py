@@ -6,6 +6,7 @@
 - only a single SELECT statement is accepted
 """
 
+import math
 import threading
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -22,6 +23,9 @@ from storey_semantic.compiler import QueryError
 from storey_semantic.model import SemanticModel
 
 MAX_ROWS = 10_000
+MAX_CONCURRENT = 4  # DuckDB sessions per process (review I6)
+QUEUE_TIMEOUT_S = 20
+_gate = threading.BoundedSemaphore(MAX_CONCURRENT)
 
 
 @dataclass
@@ -33,8 +37,10 @@ class Result:
 
 
 def _plain(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        return None  # inf/NaN can't be sent as JSON
     if isinstance(value, Decimal):
-        return float(value)
+        return float(value) if value.is_finite() else None
     if isinstance(value, datetime):
         return value.isoformat(sep=" ")
     if isinstance(value, date):
@@ -65,6 +71,7 @@ class Executor:
                 "autoload_known_extensions": False,
                 "memory_limit": self.memory_limit,
                 "threads": self.threads,
+                "temp_directory": "",  # never spill to disk
             },
         )
         con.execute("SET allowed_paths = ?", [[str(p) for p in self.views.values()]])
@@ -79,6 +86,14 @@ class Executor:
 
     def run(self, sql: str, timeout_s: float = 10, max_rows: int = MAX_ROWS) -> Result:
         _require_select(sql)
+        if not _gate.acquire(timeout=QUEUE_TIMEOUT_S):
+            raise QueryError("The data engine is busy. Please try again in a moment.")
+        try:
+            return self._run(sql, timeout_s, max_rows)
+        finally:
+            _gate.release()
+
+    def _run(self, sql: str, timeout_s: float, max_rows: int) -> Result:
         con = self.connect()
         timer = threading.Timer(timeout_s, con.interrupt)
         timer.start()

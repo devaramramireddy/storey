@@ -243,3 +243,4 @@ class Relationship(TimestampedId, Base):
     to_dataset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("dataset.id", ondelete="CASCADE"))
     to_column: Mapped[str] = mapped_column(String(63))
     cardinality: Mapped[str] = mapped_column(String(20))
+    error: Mapped[str | None] = mapped_column(Text)  # new data broke it; never joined

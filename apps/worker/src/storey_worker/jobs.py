@@ -15,9 +15,11 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from storey_api import audit
+from storey_api.model_loader import load_model
 from storey_api.models import (
     Dataset,
     DatasetColumn,
+    Relationship,
     Snapshot,
     SnapshotColumn,
     Upload,
@@ -30,6 +32,8 @@ from storey_ingest.isolate import run_isolated
 from storey_ingest.pipeline import propose_file
 from storey_ingest.schema import IngestError, TableProposal, table_from_dict, table_to_dict
 from storey_privacy.levels import level_rank
+from storey_semantic.compiler import uniqueness_query
+from storey_semantic.executor import executor_for
 
 log = logging.getLogger(__name__)
 GENERIC_ERROR = "We could not read this file. Please check it and try again."
@@ -152,6 +156,7 @@ async def build_snapshot(ctx: dict[str, Any], upload_id: str) -> None:
             **_limits(ctx),
         )
         await _finalise(ctx, upload, table, columns, dataset_id, snapshot_id, out, result)
+        await _recheck_relationships(ctx, upload.workspace_id, dataset_id)
     except BaseException as exc:
         if isinstance(exc, IngestError):
             message = str(exc)
@@ -308,3 +313,44 @@ async def _sync_dataset_columns(
     gone = [row.id for key, row in existing.items() if key not in keep]
     if gone:
         await session.execute(delete(DatasetColumn).where(DatasetColumn.id.in_(gone)))
+
+
+async def _recheck_relationships(
+    ctx: dict[str, Any], workspace_id: uuid.UUID, dataset_id: uuid.UUID
+) -> None:
+    """SEM-3: the 'one' side of a relationship must stay unique as data changes.
+    A broken relationship is flagged and never joined, so measures can't double-count."""
+    try:
+        async with _sessionmaker(ctx)() as session, session.begin():
+            model = await load_model(session, workspace_id)
+            rels = (
+                await session.scalars(
+                    select(Relationship).where(
+                        Relationship.workspace_id == workspace_id,
+                        (Relationship.to_dataset_id == dataset_id)
+                        | (Relationship.from_dataset_id == dataset_id),
+                    )
+                )
+            ).all()
+            for rel in rels:
+                sides = [(rel.to_dataset_id, rel.to_column)]
+                if rel.cardinality == "one_to_one":
+                    sides.append((rel.from_dataset_id, rel.from_column))
+                problem: str | None = None
+                for side_id, column in sides:
+                    ds = model.dataset(str(side_id))
+                    if ds is None:
+                        problem = "One of its datasets has no data"
+                        break
+                    compiled = uniqueness_query(model, ds.id, column)
+                    result = await _in_thread(executor_for(model).run, compiled.sql)
+                    duplicates = result.rows[0][0] if result.rows else 0
+                    if duplicates:
+                        problem = (
+                            f"Each [{column}] must appear only once in {ds.name}; "
+                            f"{duplicates} rows repeat a value"
+                        )
+                        break
+                rel.error = problem
+    except Exception:
+        log.exception("relationship re-check failed for dataset %s", dataset_id)

@@ -2492,6 +2492,7 @@ dependencies = [
     { name = "storey-api" },
     { name = "storey-ingest" },
     { name = "storey-privacy" },
+    { name = "storey-semantic" },
 ]
 
 [package.metadata]
@@ -2501,6 +2502,7 @@ requires-dist = [
     { name = "storey-api", editable = "apps/api" },
     { name = "storey-ingest", editable = "packages/ingest" },
     { name = "storey-privacy", editable = "packages/privacy" },
+    { name = "storey-semantic", editable = "packages/semantic" },
 ]
 
 [[package]]

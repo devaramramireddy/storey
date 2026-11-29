@@ -121,12 +121,15 @@ def parse(text: str) -> Node:
     if not stripped.strip():
         raise FormulaError("Enter a formula", 0, len(text))
     if _paren_depth(stripped) > MAX_DEPTH:
-        raise FormulaError("This formula is too deeply nested", 0, len(text))
+        raise FormulaError("This formula is too long or too deeply nested", 0, len(text))
     try:
         tree = _parser().parse(stripped)
+        node = _ToAst(offset).transform(tree)
+        depth = _ast_depth(node)
     except UnexpectedInput as exc:
         raise _error(exc, text, offset) from None
-    node = _ToAst(offset).transform(tree)
-    if _ast_depth(node) > MAX_DEPTH:
-        raise FormulaError("This formula is too deeply nested", 0, len(text))
+    except RecursionError:  # very long operator chains
+        raise FormulaError("This formula is too long or too deeply nested", 0, len(text)) from None
+    if depth > MAX_DEPTH:
+        raise FormulaError("This formula is too long or too deeply nested", 0, len(text))
     return node

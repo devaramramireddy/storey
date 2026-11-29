@@ -50,6 +50,18 @@ def _wrap(e: exp.Expression) -> exp.Expression:
     return e
 
 
+def _safe_divide(a: exp.Expression, b: exp.Expression) -> exp.Expression:
+    """Blank (NULL) when dividing by zero or blank, never inf (Excel shows #DIV/0!)."""
+    zero_or_blank = exp.or_(
+        exp.EQ(this=_wrap(b), expression=exp.Literal.number(0)),
+        exp.Is(this=_wrap(b), expression=exp.Null()),
+    )
+    return exp.Case(
+        ifs=[exp.If(this=zero_or_blank, true=exp.Null())],
+        default=exp.Div(this=_wrap(a), expression=_wrap(b)),
+    )
+
+
 def _call(node: Call, args: list[exp.Expression], raw: tuple[Node, ...]) -> exp.Expression:
     name, n = node.name, len(args)
     if name in _SIMPLE:
@@ -57,15 +69,7 @@ def _call(node: Call, args: list[exp.Expression], raw: tuple[Node, ...]) -> exp.
     if name == "ROUND":
         return exp.Round(this=args[0], decimals=args[1] if n > 1 else None)
     if name == "DIVIDE":
-        a, b = args
-        zero_or_blank = exp.or_(
-            exp.EQ(this=_wrap(b), expression=exp.Literal.number(0)),
-            exp.Is(this=_wrap(b), expression=exp.Null()),
-        )
-        return exp.Case(
-            ifs=[exp.If(this=zero_or_blank, true=exp.Null())],
-            default=exp.Div(this=_wrap(a), expression=_wrap(b)),
-        )
+        return _safe_divide(*args)
     if name in ("MIN", "MAX"):
         if n == 1:
             return (exp.Min if name == "MIN" else exp.Max)(this=args[0])
@@ -130,6 +134,8 @@ def to_sql_expr(node: Node, resolve: Resolver) -> exp.Expression:
     if isinstance(node, BinOp):
         left = _wrap(to_sql_expr(node.left, resolve))
         right = _wrap(to_sql_expr(node.right, resolve))
+        if node.op == "/":
+            return _safe_divide(left, right)
         cls = _ARITHMETIC.get(node.op) or _COMPARISON[node.op]
         return cast(exp.Expression, cls(this=left, expression=right))
     args = [to_sql_expr(a, resolve) for a in node.args]

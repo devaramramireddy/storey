@@ -5,6 +5,7 @@ This module is the only place SQL is produced (ADR 0002).
 
 from collections import deque
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from typing import cast
 
 from sqlglot import exp
@@ -59,9 +60,14 @@ class _Joins:
         safe: dict[str, tuple[str, Relationship, bool]] = {}  # dataset -> (prev, rel, forward)
         queue = deque([self.base.id])
         fan_out: Relationship | None = None
+        broken: Relationship | None = None
         while queue:
             current = queue.popleft()
             for rel in self.model.relationships:
+                if rel.error:
+                    if target.id in (rel.from_dataset, rel.to_dataset):
+                        broken = rel
+                    continue
                 steps = []
                 if rel.from_dataset == current:
                     steps.append((rel.to_dataset, True))
@@ -77,6 +83,8 @@ class _Joins:
                     safe[nxt] = (current, rel, forward)
                     queue.append(nxt)
         if target.id not in safe:
+            if broken is not None and broken.error:
+                raise QueryError(f"{self._describe(broken)} can't be used: {broken.error}")
             if fan_out is not None:
                 raise QueryError(
                     f"{target.name} is on the 'many' side of {self._describe(fan_out)}; grouping "
@@ -111,11 +119,14 @@ class _Joins:
 
 
 def _split_field(model: SemanticModel, base: Dataset, ref: str) -> tuple[Dataset, str]:
+    """ "Dataset.field" refers to another dataset, unless the base has a field with
+    exactly that name (review I8), which always wins."""
+    if model.scope(base).definition(ref) is not None:
+        return base, ref
     best: Dataset | None = None
     for ds in model.datasets:
-        if ref.lower().startswith(ds.name.lower() + ".") and (
-            best is None or len(ds.name) > len(best.name)
-        ):
+        longer = best is None or len(ds.name) > len(best.name)
+        if ref.lower().startswith(ds.name.lower() + ".") and longer:
             best = ds
     if best is not None and model.scope(best).definition(ref[len(best.name) + 1 :]):
         return best, ref[len(best.name) + 1 :]
@@ -124,16 +135,22 @@ def _split_field(model: SemanticModel, base: Dataset, ref: str) -> tuple[Dataset
 
 def _literal(value: Value, ftype: str) -> exp.Expression:
     if ftype == "number":
-        if isinstance(value, bool) or not isinstance(value, int | float | str):
+        if isinstance(value, bool):
             raise QueryError(f"{value!r} is not a number")
         try:
-            return exp.Literal.number(
-                str(float(value)) if not isinstance(value, int) else str(value)
-            )
-        except ValueError:
+            number = Decimal(str(value))
+        except InvalidOperation:
             raise QueryError(f"{value!r} is not a number") from None
+        if not number.is_finite():
+            raise QueryError(f"{value!r} is not a number")
+        return exp.Literal.number(format(number, "f"))
     if ftype == "boolean":
-        return exp.Boolean(this=bool(value))
+        if isinstance(value, bool):
+            return exp.Boolean(this=value)
+        text = str(value).strip().lower()
+        if text not in ("true", "false"):
+            raise QueryError(f"{value!r} is not TRUE or FALSE")
+        return exp.Boolean(this=text == "true")
     if ftype in ("date", "datetime"):
         return exp.cast(exp.Literal.string(str(value)), "DATE" if ftype == "date" else "TIMESTAMP")
     return exp.Literal.string(str(value))

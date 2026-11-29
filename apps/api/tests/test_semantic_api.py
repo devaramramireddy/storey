@@ -12,6 +12,7 @@ from storey_api.models import (
     AuditEvent,
     Dataset,
     Membership,
+    Relationship,
     Role,
     Snapshot,
     SnapshotColumn,
@@ -365,3 +366,78 @@ async def test_steward_can_read_but_not_write(
         "token-bob",
     )
     assert response.status_code == 403
+
+
+async def test_relationship_on_calculated_column_is_422(
+    client: httpx.AsyncClient, setup: dict[str, Any]
+) -> None:
+    await post(
+        client,
+        u(setup, f"/datasets/{setup['sales']}/calculated-fields"),
+        {"name": "pid", "formula": "[project_id]"},
+    )
+    response = await post(
+        client,
+        u(setup, "/relationships"),
+        {
+            "from_dataset_id": setup["sales"],
+            "from_column": "pid",
+            "to_dataset_id": setup["projects"],
+            "to_column": "project_id",
+            "cardinality": "many_to_one",
+        },
+    )
+    assert response.status_code == 422
+    assert "real column" in response.text
+
+
+async def test_division_by_zero_preview_is_blank_not_500(
+    client: httpx.AsyncClient, setup: dict[str, Any]
+) -> None:
+    response = await post(
+        client,
+        u(setup, "/formulas/preview"),
+        {"dataset_id": setup["sales"], "formula": "[price] / 0"},
+    )
+    assert response.status_code == 200
+    assert response.json()["rows"][0] == [100.0, None]
+
+
+async def test_broken_relationship_is_reported_in_model(
+    client: httpx.AsyncClient, setup: dict[str, Any], session: AsyncSession
+) -> None:
+    rel = await post(
+        client,
+        u(setup, "/relationships"),
+        {
+            "from_dataset_id": setup["sales"],
+            "from_column": "project_id",
+            "to_dataset_id": setup["projects"],
+            "to_column": "project_id",
+            "cardinality": "many_to_one",
+        },
+    )
+    row = await session.get(Relationship, rel.json()["id"])
+    assert row is not None
+    row.error = "Each [project_id] must appear only once in Projects"
+    await session.flush()
+    model = (await client.get(u(setup, "/model"), headers=auth())).json()
+    assert (
+        model["relationships"][0]["error"] == "Each [project_id] must appear only once in Projects"
+    )
+    await post(
+        client,
+        u(setup, "/measures"),
+        {"dataset_id": setup["sales"], "name": "Total", "formula": "SUM([price])"},
+    )
+    result = await post(
+        client,
+        u(setup, "/query"),
+        {
+            "dataset_id": setup["sales"],
+            "measures": ["Total"],
+            "dimensions": [{"field": "Projects.community"}],
+        },
+    )
+    assert result.status_code == 422
+    assert "only once" in result.text
