@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router";
 
 import { COLUMN_TYPES, type ColumnType, type TableProposal } from "../api";
 import { useConfirmUpload, useDatasets, useUpload, useWorkspace } from "../queries";
+import { piiBadge } from "../sensitivity";
 import { Shell } from "./Shell";
 import { buttonClass, ErrorScreen, Loading } from "./ui";
 
@@ -222,6 +223,11 @@ export default function ConfirmSchema() {
                         onChange={(e) => update(i, { name: e.target.value })}
                         className="w-full rounded border border-slate-300 px-2 py-1"
                       />
+                      {piiBadge(proposal?.classification, proposal?.pii_type) && (
+                        <p className="mt-1 inline-block rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
+                          {piiBadge(proposal?.classification, proposal?.pii_type)}
+                        </p>
+                      )}
                       {proposal?.warnings.map((w) => (
                         <p key={w} className="mt-1 text-xs text-amber-800">
                           {w}

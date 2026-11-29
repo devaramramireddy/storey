@@ -49,6 +49,35 @@ export interface ColumnProposal {
   sample: (string | null)[];
   warnings: string[];
   format: string | null;
+  classification?: Level;
+  pii_type?: PiiType | null;
+  quasi_identifier?: boolean;
+}
+
+export type Level = "public" | "internal" | "confidential" | "restricted";
+export const LEVELS: Level[] = ["public", "internal", "confidential", "restricted"];
+export type PiiType =
+  | "name"
+  | "email"
+  | "phone"
+  | "national_id"
+  | "passport"
+  | "iban"
+  | "credit_card"
+  | "address"
+  | "date_of_birth"
+  | "ip_address";
+
+export interface ClassifiedColumn {
+  name: string;
+  type: ColumnType;
+  classification: Level;
+  pii_type: PiiType | null;
+  quasi_identifier: boolean;
+  detected_classification: Level;
+  detected_pii_type: PiiType | null;
+  source: "detected" | "user";
+  reviewed: boolean;
 }
 
 export interface TableProposal {
@@ -84,6 +113,17 @@ export interface Dataset {
     created_at: string;
     columns: { name: string; original_name: string; type: ColumnType }[];
   } | null;
+  needs_review: number;
+}
+
+export interface DatasetDetail extends Dataset {
+  columns: ClassifiedColumn[];
+}
+
+export interface ClassifyBody {
+  classification: Level;
+  pii_type: PiiType | null;
+  reason?: string;
 }
 
 export interface ConfirmBody {
@@ -112,6 +152,14 @@ export interface Api {
     onProgress?: (fraction: number) => void,
   ): Promise<Upload>;
   confirmUpload(workspaceId: string, uploadId: string, body: ConfirmBody): Promise<Upload>;
+  getDataset(workspaceId: string, datasetId: string): Promise<DatasetDetail>;
+  classifyColumn(
+    workspaceId: string,
+    datasetId: string,
+    column: string,
+    body: ClassifyBody,
+  ): Promise<ClassifiedColumn>;
+  markReviewed(workspaceId: string, datasetId: string): Promise<DatasetDetail>;
 }
 
 export function createApi(baseUrl: string, getToken: () => Promise<string | null>): Api {
@@ -133,6 +181,20 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     createWorkspace: (name) =>
       request<Workspace>("/workspaces", { method: "POST", body: JSON.stringify({ name }) }),
     listDatasets: (ws) => request<Dataset[]>(`/workspaces/${encodeURIComponent(ws)}/datasets`),
+    getDataset: (ws, id) =>
+      request<DatasetDetail>(
+        `/workspaces/${encodeURIComponent(ws)}/datasets/${encodeURIComponent(id)}`,
+      ),
+    classifyColumn: (ws, id, column, body) =>
+      request<ClassifiedColumn>(
+        `/workspaces/${encodeURIComponent(ws)}/datasets/${encodeURIComponent(id)}/columns/${encodeURIComponent(column)}`,
+        { method: "PATCH", body: JSON.stringify(body) },
+      ),
+    markReviewed: (ws, id) =>
+      request<DatasetDetail>(
+        `/workspaces/${encodeURIComponent(ws)}/datasets/${encodeURIComponent(id)}/columns/review`,
+        { method: "POST" },
+      ),
     getUpload: (ws, id) =>
       request<Upload>(`/workspaces/${encodeURIComponent(ws)}/uploads/${encodeURIComponent(id)}`),
     confirmUpload: (ws, id, body) =>

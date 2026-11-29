@@ -44,7 +44,16 @@ export default function Home() {
             <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
               {datasets.data.map((d) => (
                 <li key={d.id} className="flex flex-wrap items-baseline justify-between gap-2 p-4">
-                  <span className="font-medium">{d.name}</span>
+                  <span className="flex flex-wrap items-baseline gap-2">
+                    <Link to={`/w/${ws.id}/datasets/${d.id}`} className="font-medium underline">
+                      {d.name}
+                    </Link>
+                    {d.needs_review > 0 && (
+                      <span className="rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
+                        {d.needs_review} {d.needs_review === 1 ? "column" : "columns"} to review
+                      </span>
+                    )}
+                  </span>
                   <span className="flex gap-2 text-sm text-slate-600">
                     {d.current_snapshot ? (
                       <>

@@ -5,6 +5,7 @@ import type { AuthClient } from "./auth";
 import Callback from "./pages/Callback";
 import ConfirmSchema from "./pages/ConfirmSchema";
 import CreateWorkspace from "./pages/CreateWorkspace";
+import DatasetPage from "./pages/DatasetPage";
 import Home from "./pages/Home";
 import Landing from "./pages/Landing";
 import Start from "./pages/Start";
@@ -62,6 +63,14 @@ export default function App({ auth, apiBaseUrl }: { auth: AuthClient; apiBaseUrl
           element={
             <SignedIn>
               <ConfirmSchema />
+            </SignedIn>
+          }
+        />
+        <Route
+          path="/w/:id/datasets/:datasetId"
+          element={
+            <SignedIn>
+              <DatasetPage />
             </SignedIn>
           }
         />

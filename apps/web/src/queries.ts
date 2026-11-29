@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import type { ConfirmBody, Upload, UploadStatus } from "./api";
+import type { ClassifyBody, ConfirmBody, Upload, UploadStatus } from "./api";
 
 import { useSession } from "./session-context";
 
@@ -68,6 +68,40 @@ export function useConfirmUpload(workspaceId: string, uploadId: string) {
     mutationFn: (body: ConfirmBody) => api.confirmUpload(workspaceId, uploadId, body),
     onSuccess: (upload) => {
       queryClient.setQueryData(["upload", workspaceId, uploadId], upload);
+    },
+  });
+}
+
+export function useDataset(workspaceId: string, datasetId: string) {
+  const { api } = useSession();
+  return useQuery({
+    queryKey: ["dataset", workspaceId, datasetId],
+    queryFn: () => api.getDataset(workspaceId, datasetId),
+  });
+}
+
+export function useClassifyColumn(workspaceId: string, datasetId: string) {
+  const { api } = useSession();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ column, body }: { column: string; body: ClassifyBody }) =>
+      api.classifyColumn(workspaceId, datasetId, column, body),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["dataset", workspaceId, datasetId] }),
+        queryClient.invalidateQueries({ queryKey: ["datasets", workspaceId] }),
+      ]),
+  });
+}
+
+export function useMarkReviewed(workspaceId: string, datasetId: string) {
+  const { api } = useSession();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.markReviewed(workspaceId, datasetId),
+    onSuccess: (detail) => {
+      queryClient.setQueryData(["dataset", workspaceId, datasetId], detail);
+      return queryClient.invalidateQueries({ queryKey: ["datasets", workspaceId] });
     },
   });
 }
