@@ -46,8 +46,17 @@ export interface KpiWidget {
   id: string;
   type: "kpi";
   title?: string;
+  /**
+   * Empty until a dataset is chosen
+   */
   dataset_id: string;
+  /**
+   * Empty until chosen
+   */
   measure: string;
+  /**
+   * Empty until chosen
+   */
   time_field?: string;
   grain?: "day" | "week" | "month" | "quarter" | "year";
   comparison?:
@@ -77,12 +86,18 @@ export interface BarWidget {
   id: string;
   type: "bar";
   title?: string;
+  /**
+   * Empty until a dataset is chosen
+   */
   dataset_id: string;
   /**
    * @minItems 1
    * @maxItems 5
    */
   measures: string[];
+  /**
+   * Empty until chosen
+   */
   dimension: string;
   grain?: "day" | "week" | "month" | "quarter" | "year";
   stacked?: boolean;
@@ -97,12 +112,18 @@ export interface LineWidget {
   id: string;
   type: "line";
   title?: string;
+  /**
+   * Empty until a dataset is chosen
+   */
   dataset_id: string;
   /**
    * @minItems 1
    * @maxItems 5
    */
   measures: string[];
+  /**
+   * Empty until chosen
+   */
   time_field: string;
   grain: "day" | "week" | "month" | "quarter" | "year";
 }
@@ -110,6 +131,9 @@ export interface TableWidget {
   id: string;
   type: "table";
   title?: string;
+  /**
+   * Empty until a dataset is chosen
+   */
   dataset_id: string;
   /**
    * @maxItems 10
@@ -135,7 +159,13 @@ export interface FilterWidget {
   id: string;
   type: "filter";
   title?: string;
+  /**
+   * Empty until a dataset is chosen
+   */
   dataset_id: string;
+  /**
+   * Empty until chosen
+   */
   field: string;
   control: "dropdown" | "date_range";
   multiple?: boolean;

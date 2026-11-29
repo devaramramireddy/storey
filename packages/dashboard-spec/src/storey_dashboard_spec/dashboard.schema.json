@@ -202,17 +202,18 @@
         },
         "dataset_id": {
           "type": "string",
-          "pattern": "^[0-9a-fA-F-]{36}$"
+          "pattern": "^([0-9a-fA-F-]{36})?$",
+          "description": "Empty until a dataset is chosen"
         },
         "measure": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 200
+          "maxLength": 200,
+          "description": "Empty until chosen"
         },
         "time_field": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 200
+          "maxLength": 200,
+          "description": "Empty until chosen"
         },
         "grain": {
           "enum": [
@@ -347,7 +348,8 @@
         },
         "dataset_id": {
           "type": "string",
-          "pattern": "^[0-9a-fA-F-]{36}$"
+          "pattern": "^([0-9a-fA-F-]{36})?$",
+          "description": "Empty until a dataset is chosen"
         },
         "measures": {
           "type": "array",
@@ -355,14 +357,13 @@
           "maxItems": 5,
           "items": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 200
           }
         },
         "dimension": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 200
+          "maxLength": 200,
+          "description": "Empty until chosen"
         },
         "grain": {
           "enum": [
@@ -435,7 +436,8 @@
         },
         "dataset_id": {
           "type": "string",
-          "pattern": "^[0-9a-fA-F-]{36}$"
+          "pattern": "^([0-9a-fA-F-]{36})?$",
+          "description": "Empty until a dataset is chosen"
         },
         "measures": {
           "type": "array",
@@ -443,14 +445,13 @@
           "maxItems": 5,
           "items": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 200
           }
         },
         "time_field": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 200
+          "maxLength": 200,
+          "description": "Empty until chosen"
         },
         "grain": {
           "enum": [
@@ -485,14 +486,14 @@
         },
         "dataset_id": {
           "type": "string",
-          "pattern": "^[0-9a-fA-F-]{36}$"
+          "pattern": "^([0-9a-fA-F-]{36})?$",
+          "description": "Empty until a dataset is chosen"
         },
         "measures": {
           "type": "array",
           "maxItems": 10,
           "items": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 200
           }
         },
@@ -501,7 +502,6 @@
           "maxItems": 5,
           "items": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 200
           }
         },
@@ -583,12 +583,13 @@
         },
         "dataset_id": {
           "type": "string",
-          "pattern": "^[0-9a-fA-F-]{36}$"
+          "pattern": "^([0-9a-fA-F-]{36})?$",
+          "description": "Empty until a dataset is chosen"
         },
         "field": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 200
+          "maxLength": 200,
+          "description": "Empty until chosen"
         },
         "control": {
           "enum": [

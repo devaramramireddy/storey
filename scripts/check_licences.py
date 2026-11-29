@@ -42,6 +42,12 @@ EXCEPTIONS = {
 }
 
 
+# Font files are not software; OFL-1.1 permits bundling and self-hosting (ADR 0011).
+PREFIX_EXCEPTIONS = {
+    ("@fontsource/", "OFL-1.1"): "self-hosted UI fonts, shipped unmodified (ADR 0011)",
+}
+
+
 class Verdict(Enum):
     OK = "ok"
     EXCEPTION = "exception"
@@ -63,6 +69,8 @@ def _expression_ok(licence: str) -> bool:
 
 def classify(package: str, licence: str) -> Verdict:
     if (package.lower(), licence) in EXCEPTIONS:
+        return Verdict.EXCEPTION
+    if any(package.startswith(prefix) and licence == lic for prefix, lic in PREFIX_EXCEPTIONS):
         return Verdict.EXCEPTION
     if licence and _expression_ok(licence):
         return Verdict.OK

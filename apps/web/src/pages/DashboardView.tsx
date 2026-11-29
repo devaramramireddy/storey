@@ -34,7 +34,7 @@ export default function DashboardView() {
   if (workspace.isPending || !rec) return <Loading />;
   if (workspace.isError) return <ErrorScreen error={workspace.error} />;
   return (
-    <Shell workspace={workspace.data}>
+    <Shell workspace={workspace.data} wide>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xl font-semibold">{rec.spec.title}</h2>
         {canEdit(workspace.data) && (

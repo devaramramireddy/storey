@@ -195,7 +195,12 @@ def _condition(target: exp.Expression, flt: Filter, ftype: str) -> exp.Expressio
     return cast(exp.Expression, _COMPARE[op](this=target, expression=_literal(values[0], ftype)))
 
 
-def compile_query(model: SemanticModel, query: SemanticQuery) -> CompiledQuery:
+ROW_COUNT = "__storey_rows"  # reserved, added only by our code (publishing)
+
+
+def compile_query(
+    model: SemanticModel, query: SemanticQuery, include_row_count: bool = False
+) -> CompiledQuery:
     base = _dataset(model, query.dataset)
     base_scope = model.scope(base)
     joins = _Joins(model, base)
@@ -246,6 +251,8 @@ def compile_query(model: SemanticModel, query: SemanticQuery) -> CompiledQuery:
 
     if not selects:
         raise QueryError("Choose at least one measure or dimension")
+    if include_row_count:
+        selects.append((ROW_COUNT, exp.Count(this=exp.Star())))
     labels = [label for label, _ in selects]
     select = exp.select(*[e.as_(label, quoted=True) for label, e in selects]).from_(
         exp.Table(
@@ -275,6 +282,12 @@ def compile_query(model: SemanticModel, query: SemanticQuery) -> CompiledQuery:
         order.append(
             exp.Ordered(this=exp.Literal.number(labels.index(key) + 1), desc=direction == "desc")
         )
+    if order and query.dimensions:
+        # Tie-breakers: every dimension, so equal values come back in a stable order.
+        used = {o.this.this for o in order}
+        for i in range(len(query.dimensions)):
+            if str(i + 1) not in used:
+                order.append(exp.Ordered(this=exp.Literal.number(i + 1)))
     if order:
         select = select.order_by(*order)
     select = select.limit(query.limit)

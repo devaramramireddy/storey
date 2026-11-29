@@ -71,7 +71,7 @@ def test_plan_bar_line_table() -> None:
         },
         [],
     )
-    assert line is not None and line.sort == [("d (quarter)", "asc")]
+    assert line is not None and line.sort == [("d (quarter)", "desc")]
     table = plan_widget(
         {
             "id": "t",
@@ -271,3 +271,101 @@ async def test_viewer_cannot_load_builder_data(
     session.add(Membership(user_id=bob.id, workspace_id=setup["ws"], role=Role.VIEWER))
     await session.flush()
     assert (await data(client, setup, token="token-bob")).status_code == 403
+
+
+# --- M1.4 review fixes -------------------------------------------------------
+
+
+def test_bar_without_sort_is_largest_first() -> None:
+    """I5: a limit without an order would return arbitrary rows."""
+    q = plan_widget(
+        {
+            "id": "b",
+            "type": "bar",
+            "dataset_id": DS,
+            "measures": ["Deals"],
+            "dimension": "t",
+            "limit": 5,
+        },
+        [],
+    )
+    assert q is not None and q.sort == [("Deals", "desc")]
+
+
+def test_table_without_sort_has_a_default_order() -> None:
+    q = plan_widget(
+        {"id": "t", "type": "table", "dataset_id": DS, "measures": [], "dimensions": ["a"]}, []
+    )
+    assert q is not None and q.sort == [("a", "asc")]
+    q = plan_widget(
+        {"id": "t", "type": "table", "dataset_id": DS, "measures": ["Deals"], "dimensions": ["a"]},
+        [],
+    )
+    assert q is not None and q.sort == [("Deals", "desc")]
+
+
+def test_line_keeps_the_latest_periods_in_order() -> None:
+    from storey_api.widgets import postprocess
+
+    q = plan_widget(
+        {
+            "id": "l",
+            "type": "line",
+            "dataset_id": DS,
+            "measures": ["T"],
+            "time_field": "d",
+            "grain": "day",
+        },
+        [],
+    )
+    assert q is not None and q.sort == [("d (day)", "desc")]
+    widget = {"type": "line"}
+    assert postprocess(widget, [["2025-01-03", 3], ["2025-01-02", 2]]) == [
+        ["2025-01-02", 2],
+        ["2025-01-03", 3],
+    ]
+
+
+async def test_data_endpoint_runs_at_most_four_queries_at_once(
+    client: httpx.AsyncClient, setup: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """I4: waiting happens on the event loop, not in threads."""
+    import threading
+    import time as _time
+
+    from storey_semantic.executor import Executor
+
+    original = Executor.run
+    active = peak = 0
+    lock = threading.Lock()
+
+    def slow_run(self: Executor, sql: str, *args: Any, **kwargs: Any) -> Any:
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        _time.sleep(0.05)
+        try:
+            return original(self, sql, *args, **kwargs)
+        finally:
+            with lock:
+                active -= 1
+
+    monkeypatch.setattr(Executor, "run", slow_run)
+    spec = (
+        await client.get(f"/workspaces/{setup['ws']}/dashboards/{setup['id']}", headers=auth())
+    ).json()
+    page = spec["spec"]["pages"][0]
+    page["widgets"] = [
+        {"id": f"k{i}", "type": "kpi", "dataset_id": setup["ds"], "measure": "Total"}
+        for i in range(12)
+    ]
+    saved = await client.put(
+        f"/workspaces/{setup['ws']}/dashboards/{setup['id']}/spec",
+        json={"spec": spec["spec"], "revision": spec["revision"]},
+        headers=auth(),
+    )
+    assert saved.status_code == 200
+    body = (await data(client, setup)).json()["widgets"]
+    assert len(body) == 12
+    assert peak <= 4

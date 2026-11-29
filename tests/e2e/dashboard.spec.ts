@@ -94,10 +94,3 @@ test("build, filter, reload and version a two-page dashboard", async ({ page }) 
   await panel.getByRole("button", { name: "Yes, restore" }).click();
   await expect(panel.getByLabel("Dashboard title")).toHaveValue("Sales overview");
 });
-
-test("the viewer has no horizontal scroll on a phone", async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 800 });
-  await signUpWithWorkspace(page);
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
-});

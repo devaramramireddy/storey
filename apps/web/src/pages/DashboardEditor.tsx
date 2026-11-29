@@ -8,7 +8,7 @@ import {
   type WidgetType,
 } from "@storey/dashboard-spec";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 
 import { ApiError, type DashboardRecord, type DashboardVersionInfo } from "../api";
 import { initHistory, record, redo, undo, type History } from "../dashboard/history";
@@ -31,7 +31,7 @@ const PALETTE: { type: WidgetType; label: string }[] = [
   { type: "filter", label: "filter" },
 ];
 
-type SaveState = "idle" | "saving" | "saved" | "retrying" | "conflict";
+type SaveState = "idle" | "saving" | "saved" | "retrying" | "conflict" | "rejected";
 
 /** Text input that only commits non-blank values, so clearing it to retype works. */
 function DraftInput({
@@ -69,10 +69,12 @@ function Versions({
   ws,
   id,
   onRestored,
+  flush,
 }: {
   ws: string;
   id: string;
   onRestored: (r: DashboardRecord) => void;
+  flush: () => Promise<void>;
 }) {
   const { api } = useSession();
   const [versions, setVersions] = useState<DashboardVersionInfo[] | null>(null);
@@ -105,10 +107,12 @@ function Versions({
           type="button"
           className={secondaryButtonClass}
           onClick={() =>
-            api.createDashboardVersion(ws, id, note).then(() => {
-              setNote("");
-              void load();
-            })
+            flush()
+              .then(() => api.createDashboardVersion(ws, id, note))
+              .then(() => {
+                setNote("");
+                void load();
+              })
           }
         >
           Save version
@@ -160,6 +164,7 @@ function Versions({
 
 function Editor({ record: initial, ws }: { record: DashboardRecord; ws: string }) {
   const { api } = useSession();
+  const navigate = useNavigate();
   const model = useModel(ws);
   const [history, setHistory] = useState<History<Dashboard>>(() => initHistory(initial.spec));
   const [pageId, setPageId] = useState(initial.spec.pages[0]?.id ?? "");
@@ -184,26 +189,57 @@ function Editor({ record: initial, ws }: { record: DashboardRecord; ws: string }
     [],
   );
 
-  // Autosave (DSH-7): 1 s after the last change, guarded by the revision.
+  // Autosave (DSH-7): one request in flight at a time; newer edits wait for it,
+  // then save with the new revision, so slow saves never cause false conflicts.
+  const specRef = useRef(spec);
+  const savedRef = useRef(initial.spec);
+  const inFlight = useRef<Promise<void> | null>(null);
+  const terminal = useRef(false); // a conflict stops autosave until reload
+  const [saveError, setSaveError] = useState<string | null>(null);
   useEffect(() => {
-    if (spec === savedSpec || save === "conflict") return;
-    const timer = setTimeout(
-      async () => {
-        setSave("saving");
-        try {
-          const saved = await api.saveDashboardSpec(ws, initial.id, spec, revision.current);
-          revision.current = saved.revision;
-          setSavedSpec(spec);
-          setSavedRevision(saved.revision);
-          setSave("saved");
-        } catch (err) {
-          setSave(err instanceof ApiError && err.status === 409 ? "conflict" : "retrying");
+    specRef.current = spec;
+  });
+
+  const flush = useCallback(async (): Promise<void> => {
+    while (inFlight.current) await inFlight.current;
+    const target = specRef.current;
+    if (target === savedRef.current || terminal.current) return;
+    setSave("saving");
+    const request = (async () => {
+      try {
+        const saved = await api.saveDashboardSpec(ws, initial.id, target, revision.current);
+        revision.current = saved.revision;
+        savedRef.current = target;
+        setSavedSpec(target);
+        setSavedRevision(saved.revision);
+        setSaveError(null);
+        setSave("saved");
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) {
+          terminal.current = true;
+          setSave("conflict");
+        } else if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
+          savedRef.current = target; // don't resend the same rejected spec
+          setSaveError(err.message);
+          setSave("rejected");
+        } else {
+          setSave("retrying");
         }
-      },
-      save === "retrying" ? 5000 : 1000,
-    );
+      } finally {
+        inFlight.current = null;
+      }
+    })();
+    inFlight.current = request;
+    await request;
+  }, [api, ws, initial.id]);
+
+  useEffect(() => {
+    if (spec === savedRef.current && save !== "retrying") return;
+    const timer = setTimeout(() => void flush(), save === "retrying" ? 5000 : 1000);
     return () => clearTimeout(timer);
-  }, [spec, savedSpec, save, api, ws, initial.id]);
+  }, [spec, save, flush]);
+
+  useEffect(() => () => void flush(), [flush]); // save pending edits when leaving
 
   const updatePage = useCallback(
     (fn: (p: NonNullable<typeof page>) => NonNullable<typeof page>, key: string) => {
@@ -291,8 +327,10 @@ function Editor({ record: initial, ws }: { record: DashboardRecord; ws: string }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !typing) {
         e.preventDefault();
         setHistory((h) => (e.shiftKey ? redo(h) : undo(h)));
-      } else if ((e.key === "Delete" || e.key === "Backspace") && selected && !typing) {
+      } else if (e.key === "Delete" && selected && !typing) {
         removeWidget(selected);
+      } else if (e.key === "Escape") {
+        setSelected(null);
       }
     }
     window.addEventListener("keydown", onKey);
@@ -305,15 +343,17 @@ function Editor({ record: initial, ws }: { record: DashboardRecord; ws: string }
   const status =
     save === "saving"
       ? "Saving…"
-      : save === "retrying"
-        ? "Couldn't save, retrying"
-        : save === "conflict"
-          ? ""
-          : dirty
-            ? "Unsaved changes"
-            : save === "saved"
-              ? "Saved"
-              : "";
+      : save === "rejected"
+        ? `Couldn't save: ${saveError ?? "the change was rejected"}`
+        : save === "retrying"
+          ? "Couldn't save, retrying"
+          : save === "conflict"
+            ? ""
+            : dirty
+              ? "Unsaved changes"
+              : save === "saved"
+                ? "Saved"
+                : "";
 
   useEffect(() => {
     if (!dirty) return;
@@ -349,7 +389,15 @@ function Editor({ record: initial, ws }: { record: DashboardRecord; ws: string }
         >
           Versions
         </button>
-        <Link to={`/w/${ws}/dashboards/${initial.id}`} className={secondaryButtonClass}>
+        <Link
+          to={`/w/${ws}/dashboards/${initial.id}`}
+          className={secondaryButtonClass}
+          onClick={async (e) => {
+            e.preventDefault();
+            await flush();
+            navigate(`/w/${ws}/dashboards/${initial.id}`);
+          }}
+        >
           Preview
         </Link>
         <span role="status" className="text-sm text-slate-600">
@@ -427,6 +475,8 @@ function Editor({ record: initial, ws }: { record: DashboardRecord; ws: string }
               onFilterChange={onFilterChange}
               loadOptions={loadOptions}
               editor={{ selected, onSelect: setSelected, onLayoutChange }}
+              breakpoint="lg"
+              revision={savedRevision}
             />
           )}
         </div>
@@ -435,8 +485,10 @@ function Editor({ record: initial, ws }: { record: DashboardRecord; ws: string }
             <Versions
               ws={ws}
               id={initial.id}
+              flush={flush}
               onRestored={(r) => {
                 revision.current = r.revision;
+                savedRef.current = r.spec;
                 setSavedSpec(r.spec);
                 setSavedRevision(r.revision);
                 setHistory(initHistory(r.spec));
@@ -507,7 +559,7 @@ export default function DashboardEditor() {
   if (workspace.isPending || !rec) return <Loading />;
   if (workspace.isError) return <ErrorScreen error={workspace.error} />;
   return (
-    <Shell workspace={workspace.data}>
+    <Shell workspace={workspace.data} wide>
       <h2 className="text-xl font-semibold">{rec.name}</h2>
       <Editor record={rec} ws={id} />
     </Shell>

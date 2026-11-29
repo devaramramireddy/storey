@@ -60,3 +60,8 @@ def test_short_spdx_licence_field_preferred_over_classifiers() -> None:
     from check_licences import python_licence
 
     assert python_licence("certifi") == "MPL-2.0"  # classifier says "Mozilla Public License 2.0"
+
+
+def test_self_hosted_fonts_are_a_documented_exception() -> None:
+    assert classify("@fontsource/inter", "OFL-1.1") is Verdict.EXCEPTION
+    assert classify("some-lib", "OFL-1.1") is Verdict.VIOLATION

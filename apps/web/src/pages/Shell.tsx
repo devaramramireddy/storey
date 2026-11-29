@@ -6,7 +6,15 @@ import { useSession } from "../session-context";
 import { secondaryButtonClass } from "./ui";
 
 /** Page frame for everything inside a workspace. */
-export function Shell({ workspace, children }: { workspace: Workspace; children: ReactNode }) {
+export function Shell({
+  workspace,
+  children,
+  wide = false,
+}: {
+  workspace: Workspace;
+  children: ReactNode;
+  wide?: boolean;
+}) {
   const { auth, user } = useSession();
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -28,7 +36,11 @@ export function Shell({ workspace, children }: { workspace: Workspace; children:
           </button>
         </div>
       </header>
-      <main className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-8 sm:px-6">{children}</main>
+      <main
+        className={`mx-auto flex ${wide ? "max-w-screen-2xl" : "max-w-5xl"} flex-col gap-8 px-4 py-8 sm:px-6`}
+      >
+        {children}
+      </main>
     </div>
   );
 }

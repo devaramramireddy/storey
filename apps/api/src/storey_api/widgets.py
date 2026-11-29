@@ -5,7 +5,7 @@ M1.5 reuses this planner to decide exactly what a published extract must contain
 """
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from storey_semantic.query import DimensionRef, Filter, SemanticQuery
 
@@ -83,7 +83,7 @@ def plan_widget(widget: dict[str, Any], filters: list[FilterValue]) -> SemanticQ
         dimension = b.need("dimension", "category")
         grain = widget.get("grain")
         sort = widget.get("sort")
-        order = []
+        order: list[tuple[str, Literal["asc", "desc"]]] = [(measures[0], "desc")]  # deterministic
         if sort:
             by = _label(dimension, grain) if sort["by"] == dimension else sort["by"]
             order = [(by, sort["direction"])]
@@ -104,7 +104,7 @@ def plan_widget(widget: dict[str, Any], filters: list[FilterValue]) -> SemanticQ
             measures=list(measures),
             dimensions=[DimensionRef(time_field, grain)],
             filters=where,
-            sort=[(_label(time_field, grain), "asc")],
+            sort=[(_label(time_field, grain), "desc")],  # latest periods; postprocess re-orders
             limit=LINE_LIMIT,
         )
     if kind == "table":
@@ -113,12 +113,20 @@ def plan_widget(widget: dict[str, Any], filters: list[FilterValue]) -> SemanticQ
         if not measures and not dimensions:
             raise WidgetIncomplete("Choose at least one column or measure for this table")
         sort = widget.get("sort")
+        default: tuple[str, Literal["asc", "desc"]] = (
+            (measures[0], "desc") if measures else (dimensions[0], "asc")
+        )
         return SemanticQuery(
             dataset=dataset,
             measures=measures,
             dimensions=[DimensionRef(d) for d in dimensions],
             filters=where,
-            sort=[(sort["by"], sort["direction"])] if sort else [],
+            sort=[(sort["by"], sort["direction"])] if sort else [default],
             limit=int(widget.get("limit", 100)),
         )
     raise WidgetIncomplete(f"Unknown widget type {kind}")
+
+
+def postprocess(widget: dict[str, Any], rows: list[list[Any]]) -> list[list[Any]]:
+    """Line charts query the latest periods first; show them oldest to newest."""
+    return list(reversed(rows)) if widget.get("type") == "line" else rows

@@ -1,11 +1,10 @@
 import { PALETTES, type Theme } from "@storey/dashboard-spec";
 
-export const FONTS: Record<Theme["font"], { family: string; css: string }> = {
-  inter: { family: "'Inter', system-ui, sans-serif", css: "Inter:wght@400;500;600" },
-  plex: { family: "'IBM Plex Sans', system-ui, sans-serif", css: "IBM+Plex+Sans:wght@400;500;600" },
+export const FONTS: Record<Theme["font"], { family: string }> = {
+  inter: { family: "'Inter', system-ui, sans-serif" },
+  plex: { family: "'IBM Plex Sans', system-ui, sans-serif" },
   "noto-arabic": {
     family: "'Noto Sans Arabic', 'Noto Sans', system-ui, sans-serif",
-    css: "Noto+Sans+Arabic:wght@400;500;600",
   },
 };
 
@@ -13,15 +12,32 @@ export function colors(theme: Theme) {
   return PALETTES[theme.palette][theme.mode];
 }
 
-/** Load the theme font once (Google Fonts is the only allowed stylesheet host). */
-export function loadFont(theme: Theme) {
-  const id = `storey-font-${theme.font}`;
-  if (typeof document === "undefined" || document.getElementById(id)) return;
-  const link = document.createElement("link");
-  link.id = id;
-  link.rel = "stylesheet";
-  link.href = `https://fonts.googleapis.com/css2?family=${FONTS[theme.font].css}&display=swap`;
-  document.head.appendChild(link);
+const FONT_LOADERS: Record<Theme["font"], () => Promise<unknown>> = {
+  inter: () =>
+    Promise.all([
+      import("@fontsource/inter/400.css"),
+      import("@fontsource/inter/500.css"),
+      import("@fontsource/inter/600.css"),
+    ]),
+  plex: () =>
+    Promise.all([
+      import("@fontsource/ibm-plex-sans/400.css"),
+      import("@fontsource/ibm-plex-sans/500.css"),
+      import("@fontsource/ibm-plex-sans/600.css"),
+    ]),
+  "noto-arabic": () =>
+    Promise.all([
+      import("@fontsource/noto-sans-arabic/400.css"),
+      import("@fontsource/noto-sans-arabic/600.css"),
+    ]),
+};
+const loaded = new Set<string>();
+
+/** Self-hosted fonts (no third-party requests that would reveal viewers' IPs). */
+export async function loadFont(theme: Theme): Promise<void> {
+  if (loaded.has(theme.font)) return;
+  loaded.add(theme.font);
+  await FONT_LOADERS[theme.font]().catch(() => loaded.delete(theme.font));
 }
 
 export function themeStyle(theme: Theme): Record<string, string> {

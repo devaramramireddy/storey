@@ -212,3 +212,89 @@ test("the viewer shows the dashboard read-only with page tabs", async () => {
   expect(screen.getByRole("link", { name: "Edit" })).toHaveAttribute("href", editorUrl);
   expect(screen.queryByRole("button", { name: "Add KPI" })).not.toBeInTheDocument();
 });
+
+// --- M1.4 review fixes -------------------------------------------------------
+
+test("a rejected save shows the reason and stops retrying", async () => {
+  let attempts = 0;
+  routes();
+  server.use(
+    http.put(`${API}/workspaces/${WS}/dashboards/${DB}/spec`, () => {
+      attempts += 1;
+      return HttpResponse.json({ detail: "pages[0]: something is wrong" }, { status: 422 });
+    }),
+  );
+  renderApp(editorUrl, new FakeAuth(ALICE));
+  await userEvent.click(await screen.findByRole("button", { name: "Add text" }));
+  expect(
+    await screen.findByText(/Couldn't save: pages\[0\]: something is wrong/, {}, { timeout: 3000 }),
+  ).toBeInTheDocument();
+  await new Promise((r) => setTimeout(r, 1500));
+  expect(attempts).toBe(1);
+});
+
+test("slow saves never cause a false conflict", async () => {
+  let current = base();
+  const revisions: number[] = [];
+  routes();
+  server.use(
+    http.put(`${API}/workspaces/${WS}/dashboards/${DB}/spec`, async ({ request }) => {
+      const body = (await request.json()) as Saved;
+      revisions.push(body.revision);
+      await new Promise((r) => setTimeout(r, 1300));
+      if (body.revision !== current.revision)
+        return HttpResponse.json(
+          { detail: { message: "changed elsewhere", revision: current.revision } },
+          { status: 409 },
+        );
+      current = { ...current, spec: body.spec, revision: current.revision + 1 };
+      return HttpResponse.json(current);
+    }),
+  );
+  renderApp(editorUrl, new FakeAuth(ALICE));
+  await userEvent.click(await screen.findByRole("button", { name: "Add text" }));
+  await new Promise((r) => setTimeout(r, 1200)); // first save now in flight
+  await userEvent.click(screen.getByRole("button", { name: "Add KPI" }));
+  await waitFor(() => expect(current.spec.pages[0]?.widgets).toHaveLength(2), { timeout: 6000 });
+  expect(screen.queryByText(/changed elsewhere/)).not.toBeInTheDocument();
+  expect(revisions).toEqual([1, 2]);
+}, 10_000);
+
+test("preview saves pending edits first", async () => {
+  const saves = routes();
+  renderApp(editorUrl, new FakeAuth(ALICE));
+  await userEvent.click(await screen.findByRole("button", { name: "Add text" }));
+  await userEvent.click(screen.getByRole("link", { name: "Preview" }));
+  await waitFor(() => expect(saves.at(-1)?.spec.pages[0]?.widgets).toHaveLength(1));
+});
+
+test("keyboard users can select and deselect widgets", async () => {
+  routes();
+  renderApp(editorUrl, new FakeAuth(ALICE));
+  await userEvent.click(await screen.findByRole("button", { name: "Add text" }));
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByLabelText("Width (columns)")).not.toBeInTheDocument();
+  const select = screen.getByRole("button", { name: "Edit widget text" });
+  select.focus();
+  await userEvent.keyboard("{Enter}");
+  expect(select).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByLabelText("Width (columns)")).toBeInTheDocument();
+});
+
+test("filter choices load once the filter is saved", async () => {
+  let saved = false;
+  routes({ onSave: () => (saved = true) });
+  server.use(
+    http.post(`${API}/workspaces/${WS}/dashboards/${DB}/filters/:wid/options`, () =>
+      saved
+        ? HttpResponse.json({ values: ["Villa"] })
+        : HttpResponse.json({ detail: "Filter not found" }, { status: 404 }),
+    ),
+  );
+  renderApp(editorUrl, new FakeAuth(ALICE));
+  await userEvent.click(await screen.findByRole("button", { name: "Add filter" }));
+  await userEvent.selectOptions(screen.getByLabelText("Field"), "unit_type");
+  expect(
+    await screen.findByRole("option", { name: "Villa" }, { timeout: 4000 }),
+  ).toBeInTheDocument();
+});

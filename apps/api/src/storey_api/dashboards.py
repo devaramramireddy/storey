@@ -16,7 +16,7 @@ from storey_api.db import SessionDep
 from storey_api.deps import current_user, require_role
 from storey_api.model_loader import load_model
 from storey_api.models import Dashboard, DashboardVersion, Membership, Role, User
-from storey_api.widgets import FilterValue, WidgetIncomplete, plan_widget
+from storey_api.widgets import FilterValue, WidgetIncomplete, plan_widget, postprocess
 from storey_dashboard_spec.validate import empty_dashboard, validate
 from storey_formula.errors import FormulaError
 from storey_semantic import model as sm
@@ -306,6 +306,9 @@ async def restore_version(
 # --- widget data (DSH-8) ---------------------------------------------------------
 
 
+_QUERY_SLOTS = asyncio.Semaphore(4)
+
+
 class FilterInput(BaseModel):
     values: list[str | int | float | bool] | None = Field(default=None, max_length=500)
     from_: str | None = Field(default=None, alias="from", max_length=30)
@@ -344,11 +347,12 @@ async def widget_data(
         query = plan_widget(widget, filters)
         if query is None:
             return {}
-        compiled = await run_in_threadpool(compile_query, model, query)
-        result = await run_in_threadpool(executor_for(model).run, compiled.sql)
+        async with _QUERY_SLOTS:  # wait on the event loop, not in a worker thread (review I4)
+            compiled = await run_in_threadpool(compile_query, model, query)
+            result = await run_in_threadpool(executor_for(model).run, compiled.sql)
     except (WidgetIncomplete, QueryError, FormulaError, ValueError) as err:
         return {"error": getattr(err, "message", None) or str(err)}
-    return {"columns": result.columns, "rows": [list(r) for r in result.rows]}
+    return {"columns": result.columns, "rows": postprocess(widget, [list(r) for r in result.rows])}
 
 
 @router.post("/workspaces/{workspace_id}/dashboards/{dashboard_id}/data")

@@ -12,11 +12,13 @@ export function Filter({
   value,
   onChange,
   loadOptions,
+  revision,
 }: {
   widget: FilterWidget;
   value: FilterState | undefined;
   onChange: (value: FilterState) => void;
   loadOptions: OptionsLoader;
+  revision?: number;
 }) {
   const id = useId();
   const [options, setOptions] = useState<string[]>([]);
@@ -29,6 +31,7 @@ export function Filter({
     loadOptions(widget.id)
       .then((o) => {
         if (!active) return;
+        setError(null);
         setOptions((o.values ?? []).map(String));
         setBounds({ min: o.min ?? undefined, max: o.max ?? undefined });
       })
@@ -36,7 +39,7 @@ export function Filter({
     return () => {
       active = false;
     };
-  }, [widget.id, widget.field, loadOptions]);
+  }, [widget.id, widget.field, loadOptions, revision]);
 
   if (widget.control === "date_range") {
     const from = value?.from ?? "";

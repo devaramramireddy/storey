@@ -151,3 +151,23 @@ def test_empty_dashboard_is_valid() -> None:
     from storey_dashboard_spec.validate import empty_dashboard
 
     assert validate(empty_dashboard("Sales")) == []
+
+
+def test_half_configured_widgets_are_valid() -> None:
+    """M1.4 review C2: new widgets must save before every field is chosen."""
+    s = spec()
+    s["pages"][0]["widgets"] = [
+        {"id": "k", "type": "kpi", "dataset_id": "", "measure": ""},
+        {"id": "b", "type": "bar", "dataset_id": DS, "measures": [""], "dimension": ""},
+        {
+            "id": "l",
+            "type": "line",
+            "dataset_id": DS,
+            "measures": [""],
+            "time_field": "",
+            "grain": "month",
+        },
+        {"id": "f", "type": "filter", "dataset_id": DS, "field": "", "control": "dropdown"},
+    ]
+    s["pages"][0]["layout"]["desktop"] = []
+    assert validate(s) == []

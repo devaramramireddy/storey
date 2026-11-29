@@ -339,3 +339,17 @@ def test_duplicate_keys_on_the_one_side_are_never_joined(data_dir: Path) -> None
                 dataset="Fact", measures=["Total"], dimensions=[DimensionRef("Dim.name")]
             ),
         )
+
+
+def test_sorting_by_a_measure_breaks_ties_by_dimension(model: SemanticModel) -> None:
+    """M1.4 review I5: equal values must come back in a stable order."""
+    compiled = compile_query(
+        model,
+        SemanticQuery(
+            dataset="Transactions",
+            measures=["Deals"],
+            dimensions=[DimensionRef("unit_type")],
+            sort=[("Deals", "desc")],
+        ),
+    )
+    assert compiled.sql.rstrip().split("ORDER BY")[1].count(",") >= 1
