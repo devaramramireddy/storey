@@ -1,5 +1,6 @@
 """Dashboards: drafts with autosave revisions, and immutable versions (DSH-1, DSH-7, DSH-9)."""
 
+import asyncio
 import unicodedata
 import uuid
 from datetime import datetime
@@ -8,12 +9,20 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select, update
+from starlette.concurrency import run_in_threadpool
 
 from storey_api import audit
 from storey_api.db import SessionDep
 from storey_api.deps import current_user, require_role
+from storey_api.model_loader import load_model
 from storey_api.models import Dashboard, DashboardVersion, Membership, Role, User
+from storey_api.widgets import FilterValue, WidgetIncomplete, plan_widget
 from storey_dashboard_spec.validate import empty_dashboard, validate
+from storey_formula.errors import FormulaError
+from storey_semantic import model as sm
+from storey_semantic.compiler import QueryError, compile_query, field_range_query
+from storey_semantic.executor import executor_for
+from storey_semantic.query import DimensionRef, SemanticQuery
 
 router = APIRouter()
 Readers = Annotated[Membership, Depends(require_role(Role.OWNER, Role.EDITOR, Role.STEWARD))]
@@ -292,3 +301,102 @@ async def restore_version(
     await session.flush()
     await session.refresh(d)
     return _out(d)
+
+
+# --- widget data (DSH-8) ---------------------------------------------------------
+
+
+class FilterInput(BaseModel):
+    values: list[str | int | float | bool] | None = Field(default=None, max_length=500)
+    from_: str | None = Field(default=None, alias="from", max_length=30)
+    to: str | None = Field(default=None, max_length=30)
+
+
+class DataBody(BaseModel):
+    page_id: str = Field(max_length=40)
+    filters: dict[str, FilterInput] = Field(default_factory=dict)
+
+
+def _page(spec: dict[str, Any], page_id: str) -> dict[str, Any]:
+    for page in spec["pages"]:
+        if page["id"] == page_id:
+            return dict(page)
+    raise HTTPException(404, "Page not found")
+
+
+def filter_values(page: dict[str, Any], inputs: dict[str, FilterInput]) -> list[FilterValue]:
+    widgets = {w["id"]: w for w in page["widgets"] if w["type"] == "filter"}
+    out = []
+    for wid, value in inputs.items():
+        w = widgets.get(wid)
+        if w is None or not w.get("field"):
+            continue
+        out.append(
+            FilterValue(w["dataset_id"], w["field"], value.values or None, value.from_, value.to)
+        )
+    return out
+
+
+async def widget_data(
+    model: sm.SemanticModel, widget: dict[str, Any], filters: list[FilterValue]
+) -> dict[str, Any]:
+    try:
+        query = plan_widget(widget, filters)
+        if query is None:
+            return {}
+        compiled = await run_in_threadpool(compile_query, model, query)
+        result = await run_in_threadpool(executor_for(model).run, compiled.sql)
+    except (WidgetIncomplete, QueryError, FormulaError, ValueError) as err:
+        return {"error": getattr(err, "message", None) or str(err)}
+    return {"columns": result.columns, "rows": [list(r) for r in result.rows]}
+
+
+@router.post("/workspaces/{workspace_id}/dashboards/{dashboard_id}/data")
+async def dashboard_data(
+    dashboard_id: uuid.UUID, body: DataBody, membership: Readers, session: SessionDep
+) -> dict[str, Any]:
+    d = await get_dashboard_row(session, membership.workspace_id, dashboard_id)
+    page = _page(d.spec, body.page_id)
+    model = await load_model(session, membership.workspace_id)
+    filters = filter_values(page, body.filters)
+    widgets = [w for w in page["widgets"] if w["type"] not in ("text", "filter")]
+    results = await asyncio.gather(*(widget_data(model, w, filters) for w in widgets))
+    return {"widgets": {w["id"]: r for w, r in zip(widgets, results, strict=True)}}
+
+
+@router.post("/workspaces/{workspace_id}/dashboards/{dashboard_id}/filters/{widget_id}/options")
+async def filter_options(
+    dashboard_id: uuid.UUID, widget_id: str, membership: Readers, session: SessionDep
+) -> dict[str, Any]:
+    d = await get_dashboard_row(session, membership.workspace_id, dashboard_id)
+    widget = next(
+        (
+            w
+            for p in d.spec["pages"]
+            for w in p["widgets"]
+            if w["id"] == widget_id and w["type"] == "filter"
+        ),
+        None,
+    )
+    if widget is None:
+        raise HTTPException(404, "Filter not found")
+    model = await load_model(session, membership.workspace_id)
+    try:
+        if widget["control"] == "date_range":
+            compiled = await run_in_threadpool(
+                field_range_query, model, widget["dataset_id"], widget["field"]
+            )
+            result = await run_in_threadpool(executor_for(model).run, compiled.sql)
+            low, high = result.rows[0] if result.rows else (None, None)
+            return {"min": low, "max": high}
+        query = SemanticQuery(
+            dataset=widget["dataset_id"],
+            dimensions=[DimensionRef(widget["field"])],
+            sort=[(widget["field"], "asc")],
+            limit=500,
+        )
+        compiled = await run_in_threadpool(compile_query, model, query)
+        result = await run_in_threadpool(executor_for(model).run, compiled.sql)
+    except (QueryError, FormulaError) as err:
+        raise HTTPException(422, getattr(err, "message", str(err))) from None
+    return {"values": [r[0] for r in result.rows if r[0] is not None]}

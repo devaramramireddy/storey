@@ -328,3 +328,17 @@ def uniqueness_query(model: SemanticModel, dataset: str, column: str) -> Compile
     )
     select = exp.select(duplicates.as_("duplicates", quoted=True)).from_(_view(ds))
     return CompiledQuery(select.sql(dialect=DIALECT), ["duplicates"])
+
+
+def field_range_query(model: SemanticModel, dataset: str, field: str) -> CompiledQuery:
+    """Smallest and largest value of a row-level field (date filter bounds)."""
+    ds = _dataset(model, dataset)
+    scope = model.scope(ds)
+    found = scope.field(field)
+    if found is None or found.kind == "measure":
+        raise QueryError(f"There is no column called [{field}] in {ds.name}")
+    col = scope.expr(found.name, "t0")
+    select = exp.select(
+        exp.Min(this=col).as_("min", quoted=True), exp.Max(this=col).as_("max", quoted=True)
+    ).from_(_view(ds))
+    return CompiledQuery(select.sql(dialect=DIALECT), ["min", "max"])
