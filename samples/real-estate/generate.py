@@ -292,6 +292,99 @@ def _write_workbook(path: Path, tables: dict[str, list[dict[str, Any]]]) -> None
     _normalise_zip(path)
 
 
+AGENTS = [
+    "Noor Haddad",
+    "Ravi Sharma",
+    "Chloe Dubois",
+    "Omar Nasser",
+    "Mei Chen",
+    "Lucas Silva",
+    "Aisha Rahman",
+    "Ivan Novak",
+]
+
+
+def _put_row(sheet: Any, row: int, values: list[Any]) -> None:
+    for column, value in enumerate(values, start=1):
+        sheet.cell(row=row, column=column, value=value)
+
+
+def _write_edge_workbook(path: Path, seed: int) -> None:
+    """Excel shapes real users send (ING-4): titles, merged two-row headers, two tables
+    on one sheet, totals rows, serial dates without a date format, mixed-type columns,
+    and empty rows and columns."""
+    rng = random.Random(seed + 4)
+    wb = openpyxl.Workbook()
+    wb.remove(wb.worksheets[0])
+
+    sales = wb.create_sheet("Sales report")
+    sales["A1"] = "Storey Realty - Quarterly sales report"
+    sales["A3"], sales["B3"], sales["D3"] = "Community", "Q1", "Q2"
+    sales.merge_cells("A3:A4")
+    sales.merge_cells("B3:C3")
+    sales.merge_cells("D3:E3")
+    sales["B4"], sales["C4"], sales["D4"], sales["E4"] = (
+        "Units",
+        "Revenue (AED)",
+        "Units",
+        "Revenue (AED)",
+    )
+    totals = [0, 0, 0, 0]
+    for r, community in enumerate(COMMUNITIES, start=5):
+        values = [rng.randint(5, 60), rng.randint(5, 60)]
+        numbers = [
+            values[0],
+            values[0] * rng.randint(900, 2600) * 1000,
+            values[1],
+            values[1] * rng.randint(900, 2600) * 1000,
+        ]
+        sales.cell(row=r, column=1, value=community)
+        for c, v in enumerate(numbers, start=2):
+            sales.cell(row=r, column=c, value=v)
+        for i in range(4):
+            totals[i] += numbers[i]
+    total_row = 5 + len(COMMUNITIES)
+    sales.cell(row=total_row, column=1, value="Total")
+    for i, v in enumerate(totals, start=2):
+        sales.cell(row=total_row, column=i, value=v)
+    start = total_row + 2
+    for c, h in enumerate(["Agent", "Deals", "Commission (AED)"], start=1):
+        sales.cell(row=start, column=c, value=h)
+    deals_total = commission_total = 0
+    for r, agent in enumerate(AGENTS, start=start + 1):
+        deals, commission = rng.randint(3, 40), rng.randint(50, 900) * 1000
+        deals_total += deals
+        commission_total += commission
+        _put_row(sales, r, [agent, deals, commission])
+    _put_row(sales, start + 1 + len(AGENTS), ["Grand total", deals_total, commission_total])
+
+    dates = wb.create_sheet("Dates as numbers")
+    dates.append(["Deal ID", "Deal date", "Price (AED)"])
+    for i in range(1, 31):
+        dates.append([f"D-{i:03d}", rng.randint(44927, 46326), rng.randint(600, 9000) * 1000])
+
+    mixed = wb.create_sheet("Mixed")
+    # Starts at B2; column C stays empty; row 12 is blank inside the table.
+    for c, h in zip((2, 4, 5), ("Unit", "Size", "Notes"), strict=True):
+        mixed.cell(row=2, column=c, value=h)
+    for i in range(1, 21):
+        r = 2 + i + (1 if i > 9 else 0)
+        size: int | str = rng.randint(400, 3000)
+        if i in (3, 7, 15):
+            size = rng.choice(["approx 900", "1,200 sqft", "TBC"])
+        mixed.cell(row=r, column=2, value=f"U-{i:02d}")
+        mixed.cell(row=r, column=4, value=size)
+        mixed.cell(
+            row=r, column=5, value=rng.choice(["corner", "sea view", "", "upgraded"]) or None
+        )
+
+    wb.properties.creator = "Storey sample generator"
+    wb.properties.created = FIXED_TIME
+    wb.properties.modified = FIXED_TIME
+    wb.save(path)
+    _normalise_zip(path)
+
+
 def generate(seed: int = SEED, out_dir: Path = DEFAULT_OUT) -> dict[str, Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     tables = build(seed)
@@ -301,6 +394,8 @@ def generate(seed: int = SEED, out_dir: Path = DEFAULT_OUT) -> dict[str, Path]:
         _write_csv(paths[name], rows)
     paths["workbook"] = out_dir / "storey-sample.xlsx"
     _write_workbook(paths["workbook"], tables)
+    paths["edge_workbook"] = out_dir / "storey-edge-cases.xlsx"
+    _write_edge_workbook(paths["edge_workbook"], seed)
     return paths
 
 

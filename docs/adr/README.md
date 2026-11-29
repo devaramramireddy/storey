@@ -15,6 +15,8 @@ Significant or hard-to-reverse decisions. One file per decision, numbered, never
 | [0009](0009-valkey-asyncpg-licensing.md) | Valkey instead of Redis, asyncpg instead of psycopg | Accepted |
 | [0010](0010-own-agent-loop.md) | Our own small tool-calling agent loop | Accepted |
 | [0011](0011-licence-policy-scope-and-exceptions.md) | Licence policy: scope and reviewed exceptions | Accepted |
+| [0012](0012-file-storage.md) | Local file storage behind a Storage interface | Accepted |
+| [0013](0013-upload-scanning.md) | Pluggable upload scanning with built-in safety checks | Accepted |
 
 ## Template
 

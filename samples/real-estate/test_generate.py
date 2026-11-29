@@ -99,3 +99,21 @@ def test_workbook_has_one_sheet_per_table(out: dict[str, Path]) -> None:
     assert sheet.max_row == ROWS["transactions"] + 1  # header row
     header = next(sheet.iter_rows(max_row=1, values_only=True))
     assert header[0] == "txn_id"
+
+
+def test_edge_case_workbook_is_reproducible(
+    out: dict[str, Path], tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    again = generate(SEED, tmp_path_factory.mktemp("edge"))
+    assert sha256(out["edge_workbook"]) == sha256(again["edge_workbook"])
+
+
+def test_edge_case_workbook_has_the_tricky_sheets(out: dict[str, Path]) -> None:
+    wb = openpyxl.load_workbook(out["edge_workbook"])
+    assert wb.sheetnames == ["Sales report", "Dates as numbers", "Mixed"]
+    sales = wb["Sales report"]
+    assert any(str(r) == "B3:C3" for r in sales.merged_cells.ranges)  # Q1 band
+    assert any(str(c.value).lower().startswith("total") for c in sales["A"] if c.value is not None)
+    dates = wb["Dates as numbers"]
+    assert isinstance(dates["B2"].value, int)
+    assert dates["B2"].number_format == "General"

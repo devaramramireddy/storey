@@ -86,3 +86,4 @@ Method: STRIDE per component, plus the OWASP Top 10 for LLM Applications (2025).
 | Single Postgres role owns schema and data, so it could disable the audit trigger (ADR 0008) | Rami | Split migration (owner) and runtime (`INSERT, SELECT` on `audit_event`) roles before first hosted environment |
 | No CSP yet on the web app | Rami | Add in M1 with the viewer bundle |
 | Audit deletion for data-subject requests undefined | Rami | Design with workspace deletion (§8.2) |
+| Built-in upload scanner has no malware signatures (ADR 0013) | Rami | Enable clamd or a cloud scanner before hosted launch |

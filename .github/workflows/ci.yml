@@ -37,8 +37,8 @@ jobs:
       - run: uv sync
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run mypy apps samples scripts
-      - run: uv run pytest --cov=storey_api --cov=storey_worker --cov-fail-under=80
+      - run: uv run mypy apps packages samples scripts
+      - run: uv run pytest --cov=storey_api --cov=storey_worker --cov=storey_ingest --cov-fail-under=80
 
   web:
     runs-on: ubuntu-latest
