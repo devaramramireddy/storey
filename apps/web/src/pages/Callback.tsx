@@ -15,9 +15,9 @@ export default function Callback() {
     started.current = true;
     auth
       .completeSignIn()
-      .then((user) => {
-        setUser(user);
-        navigate("/", { replace: true });
+      .then(({ user, returnTo }) => {
+        if (user) setUser(user);
+        navigate(returnTo, { replace: true });
       })
       .catch(() => setFailed(true));
   }, [auth, setUser, navigate]);

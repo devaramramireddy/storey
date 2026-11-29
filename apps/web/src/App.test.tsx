@@ -174,3 +174,56 @@ describe("signed in", () => {
     expect(auth.signOut).toHaveBeenCalledOnce();
   });
 });
+
+describe("session restore", () => {
+  test("a reload tries a silent sign-in once, returning to the same page", async () => {
+    const auth = new FakeAuth();
+    auth.restore.mockResolvedValueOnce(true);
+    renderApp("/w/x/dashboards/y", auth);
+    await waitFor(() => expect(auth.restore).toHaveBeenCalledWith("/w/x/dashboards/y"));
+    expect(screen.queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
+  });
+
+  test("when the silent sign-in was already tried, the landing page shows", async () => {
+    const auth = new FakeAuth();
+    renderApp("/w/x", auth);
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(auth.restore).toHaveBeenCalledOnce();
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(auth.signIn).toHaveBeenCalledWith("/w/x");
+  });
+
+  test("the callback returns to the deep link", async () => {
+    server.use(
+      http.get(`${API}/workspaces/x`, () =>
+        HttpResponse.json({ id: "x", name: "Acme", role: "owner" }),
+      ),
+      http.get(`${API}/workspaces/x/datasets`, () => HttpResponse.json([])),
+      http.get(`${API}/workspaces/x/dashboards`, () => HttpResponse.json([])),
+    );
+    const auth = new FakeAuth();
+    auth.completeSignIn.mockImplementationOnce(async () => {
+      auth.user = ALICE;
+      return { user: ALICE, returnTo: "/w/x" };
+    });
+    renderApp("/callback", auth);
+    expect(await screen.findByRole("heading", { name: "Acme" })).toBeInTheDocument();
+  });
+
+  test("a callback that says login is required lands signed out on the deep link", async () => {
+    const auth = new FakeAuth();
+    auth.completeSignIn.mockImplementationOnce(async () => ({ user: null, returnTo: "/w/x" }));
+    renderApp("/callback", auth);
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+  });
+
+  test("public links never redirect to sign in", async () => {
+    server.use(
+      http.get(`${API}/public/p/abc`, () => HttpResponse.json({ detail: "x" }, { status: 404 })),
+    );
+    const auth = new FakeAuth();
+    renderApp("/p/abc", auth);
+    expect(await screen.findByText("This dashboard isn't available")).toBeInTheDocument();
+    expect(auth.restore).not.toHaveBeenCalled();
+  });
+});

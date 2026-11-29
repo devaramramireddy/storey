@@ -64,10 +64,8 @@ test("build, filter, reload and version a two-page dashboard", async ({ page }) 
   await page.getByRole("button", { name: "Add text" }).click();
   await saved(page);
 
-  // Leave and come back: everything was saved. (A full page reload needs session
-  // restore, which arrives in M1.5; then this becomes page.reload().)
-  await page.getByRole("link", { name: "Storey" }).click();
-  await page.getByRole("link", { name: "Edit" }).click();
+  // Reload: the session is restored on the same page and everything was saved.
+  await page.reload();
   await page.getByRole("tab", { name: "Page 2" }).click();
   await expect(page.getByRole("region", { name: "Deals by bedrooms" })).toBeVisible();
 

@@ -41,10 +41,9 @@ test("the viewer on a phone stacks widgets with no horizontal scroll", async ({ 
   await signUpWithWorkspace(page);
   await newDashboard(page);
   await saved(page);
+  await page.getByRole("link", { name: "Preview" }).click();
   await page.setViewportSize({ width: 375, height: 800 });
-  // In-app navigation (a direct load needs session restore, M1.5 Task 5).
-  await page.getByRole("link", { name: "Storey" }).click();
-  await page.getByRole("link", { name: "Layout", exact: true }).click();
+  await page.reload(); // a phone opening the dashboard directly
   const cards = page.getByTestId("dashboard").getByRole("region");
   await expect(cards).toHaveCount(2);
   const boxes = await Promise.all([cards.nth(0).boundingBox(), cards.nth(1).boundingBox()]);
