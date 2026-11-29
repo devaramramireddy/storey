@@ -1,0 +1,37 @@
+// Excel-like formula grammar (FRM-1). The optional leading "=" is stripped before parsing.
+?start: expr
+
+?expr: comparison
+
+?comparison: additive
+           | additive COMP_OP additive   -> binop
+
+?additive: term
+         | additive ADD_OP term          -> binop
+
+?term: unary
+     | term MUL_OP unary                 -> binop
+
+?unary: atom
+      | ADD_OP unary                     -> unary
+
+?atom: NUMBER                            -> number
+     | STRING                            -> string
+     | TRUE                              -> true
+     | FALSE                             -> false
+     | REF                               -> ref
+     | NAME "(" [expr ("," expr)*] ")"   -> call
+     | "(" expr ")"
+
+COMP_OP: "<>" | "<=" | ">=" | "=" | "<" | ">"
+ADD_OP: "+" | "-"
+MUL_OP: "*" | "/"
+TRUE.2: /true\b/i
+FALSE.2: /false\b/i
+NAME: /[A-Za-z_][A-Za-z0-9_]*/
+NUMBER: /\d+(\.\d+)?|\.\d+/
+STRING: /"([^"]|"")*"/
+REF: /\[([^\]]|\]\])+\]/
+
+%import common.WS
+%ignore WS
