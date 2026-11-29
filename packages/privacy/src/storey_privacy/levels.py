@@ -47,4 +47,4 @@ DEFAULT_LEVEL: Level = "internal"
 
 
 def level_rank(level: str) -> int:
-    return LEVELS.index(level)  # type: ignore[arg-type]
+    return LEVELS.index(level)
