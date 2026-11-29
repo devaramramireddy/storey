@@ -33,6 +33,7 @@ React, TypeScript, Vite, ECharts | FastAPI, Pydantic, SQLAlchemy + asyncpg | Duc
 - `make dev`: Docker infra (Postgres, Valkey, Keycloak, LiteLLM) + migrations + api, worker and web natively
 - `make lint`, `make typecheck`, `make test` (pytest needs `make infra-up`), `make e2e` (Playwright)
 - `make infra-up` / `make infra-down` / `make infra-check`, `make migrate`, `make samples`
+- `make licences`: check shipped dependencies against the licence policy (ADR 0011)
 - Prefix uv commands with `unset VIRTUAL_ENV;` if a pyenv virtualenv is active in the shell.
 
 ## Dev machine

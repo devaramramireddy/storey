@@ -2,7 +2,7 @@
 
 *Your data, beautifully told. Just ask.*
 
-Version 1.1, 29 Nov 2026 (1.1: Valkey and asyncpg, ADR 0009). Owner: Rami. Domain: storey.ae
+Version 1.2, 29 Nov 2026 (1.1: Valkey and asyncpg, ADR 0009; 1.2: licence policy scope, ADR 0011). Owner: Rami. Domain: storey.ae
 
 This is the source of truth for what we are building and why. Architecture decisions live in `docs/adr/`. When a decision here changes, update this file and add an ADR.
 
@@ -53,7 +53,7 @@ One person can hold several roles. In a solo workspace the Owner does everything
 4. Public and viewer chat can only reach the published extract, never the raw data.
 5. Architected to scale, built to scale only when a customer needs it.
 6. Small, tested, reviewable steps. No feature is done without tests.
-7. Permissive licences only (MIT, Apache 2.0, BSD) in anything we distribute.
+7. Permissive licences only (MIT, Apache 2.0, BSD) in anything we distribute. Build-only and test-only tools are out of scope; reviewed exceptions are listed in ADR 0011 and enforced in CI.
 
 ---
 
@@ -324,6 +324,7 @@ There are no dates. Each milestone ends with its exit criteria met and a short d
 - Formula engine (FRM-1 to FRM-5)
 - Dashboard canvas with KPI tile, bar, line, table, text and filter widgets, plus themes
 - Publishing with the privacy check, invited and public visibility, and the viewer bundle
+- Session restore: stay signed in across page reloads (silent sign-in, tokens still in memory only) and return to the requested page after sign-in (deferred from M0 review)
 
 **Exit:** a test user uploads the sample Excel file, defines three measures with formulas, builds a two-page dashboard and publishes it publicly. The privacy check blocks a PII column, and the public link loads in under 2 seconds.
 
@@ -370,7 +371,7 @@ More widgets (maps, funnels, Sankey, heatmaps), scheduled refresh, embedding, wa
 - Every feature starts with a short written plan (what, why, files touched, tests) before code.
 - Small commits referencing requirement IDs, for example `feat(formula): FRM-2 measure vs column detection`.
 - No feature is done without tests. Semantic, formula, privacy and agent code needs unit tests plus at least one integration test.
-- Every new dependency gets a licence check and a one-line note in the PR. AGPL and other copyleft licences are not allowed in distributed code.
+- Every new dependency gets a licence check and a one-line note in the PR. AGPL and other copyleft licences are not allowed in distributed code. `make licences` checks shipped dependencies; CI fails on a violation.
 - Significant or hard-to-reverse decisions get an ADR in `docs/adr/`.
 - Update the threat model at the end of each milestone.
 

@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 COMPOSE := docker compose -f infra/docker/compose.yml --env-file .env
 
-.PHONY: help install env lint typecheck test test-py test-web infra-up infra-down infra-check migrate dev e2e samples
+.PHONY: help install env lint typecheck test test-py test-web infra-up infra-down infra-check migrate dev e2e samples licences
 
 help:  ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -20,7 +20,7 @@ lint:  ## Lint and format-check everything
 	pnpm -r --if-present lint
 
 typecheck:  ## Type-check Python and TypeScript
-	uv run mypy apps samples
+	uv run mypy apps samples scripts
 	pnpm -r --if-present typecheck
 
 test: test-py test-web  ## Run all unit and integration tests
@@ -54,3 +54,6 @@ e2e:  ## Run Playwright end-to-end tests (needs `make dev` running)
 
 samples:  ## Regenerate synthetic sample datasets
 	uv run python samples/real-estate/generate.py
+
+licences:  ## Check shipped dependencies against the licence policy (ADR 0011)
+	uv run python scripts/check_licences.py

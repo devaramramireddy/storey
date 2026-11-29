@@ -14,6 +14,7 @@ Significant or hard-to-reverse decisions. One file per decision, numbered, never
 | [0008](0008-postgres-append-only-audit.md) | PostgreSQL metadata with an append-only audit log | Accepted |
 | [0009](0009-valkey-asyncpg-licensing.md) | Valkey instead of Redis, asyncpg instead of psycopg | Accepted |
 | [0010](0010-own-agent-loop.md) | Our own small tool-calling agent loop | Accepted |
+| [0011](0011-licence-policy-scope-and-exceptions.md) | Licence policy: scope and reviewed exceptions | Accepted |
 
 ## Template
 
