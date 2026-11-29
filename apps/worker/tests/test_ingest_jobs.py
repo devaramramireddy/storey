@@ -511,7 +511,8 @@ async def test_build_publication_writes_a_k_suppressed_extract(
     from storey_api.models import Dashboard, Measure, Publication
     from storey_worker.jobs import build_publication
 
-    rows = b"unit_type,price\n" + b"Villa,100\n" * 6 + b"Apartment,10\n" * 2
+    # Apartment (2) is under k; Townhouse (5) is hidden too so the remainder is ≥ k.
+    rows = b"unit_type,price\n" + b"Villa,100\n" * 6 + b"Apartment,10\n" * 2 + b"Townhouse,50\n" * 5
     dataset = await build(ctx, session, rows)
     session.add(
         Measure(
@@ -561,13 +562,14 @@ async def test_build_publication_writes_a_k_suppressed_extract(
         k_threshold=5,
         spec=spec,
         published_by=dataset.created_by,
+        build_id=uuid.uuid4(),
     )
     session.add(pub)
     await session.flush()
-    await build_publication(ctx, str(pub.id))
+    await build_publication(ctx, str(pub.id), str(pub.build_id))
     await session.refresh(pub)
     assert pub.status == "live", pub.error
-    assert pub.suppressed_rows == 1
+    assert pub.suppressed_rows == 2
     extract = _json.loads(Path(pub.extract_path or "").read_text())
     assert extract["pages"]["p1"]["results"]["all"]["b1"]["rows"] == [["Villa", 6]]
     import hashlib
@@ -575,3 +577,138 @@ async def test_build_publication_writes_a_k_suppressed_extract(
     assert (
         pub.extract_sha256 == hashlib.sha256(Path(pub.extract_path or "").read_bytes()).hexdigest()
     )
+
+
+# --- build_publication: races, re-checks and stuck builds (M1.5 review C1, I4, I7) ---
+
+from datetime import UTC as _UTC  # noqa: E402
+from datetime import datetime as _datetime  # noqa: E402
+from datetime import timedelta as _timedelta  # noqa: E402
+
+from sqlalchemy import update as _update  # noqa: E402
+
+from storey_api.models import Dashboard, Measure, Publication  # noqa: E402
+from storey_worker import jobs as _jobs  # noqa: E402
+from storey_worker.jobs import build_publication, fail_stale_publications  # noqa: E402
+
+PUB_ROWS = b"unit_type,price,email\n" + b"".join(
+    f"Villa,100,v{i}@example.com\n".encode() for i in range(6)
+)
+
+
+async def make_pub(
+    ctx: dict[str, Any], session: AsyncSession, dimension: str = "unit_type"
+) -> Publication:
+    dataset = await build(ctx, session, PUB_ROWS)
+    session.add(
+        Measure(
+            workspace_id=dataset.workspace_id,
+            dataset_id=dataset.id,
+            name="Deals",
+            formula="COUNT([price])",
+            created_by=dataset.created_by,
+        )
+    )
+    spec = {
+        "version": 1,
+        "title": "S",
+        "theme": {"palette": "storey", "mode": "light", "font": "inter"},
+        "pages": [
+            {
+                "id": "p1",
+                "title": "P",
+                "layout": {"desktop": []},
+                "widgets": [
+                    {
+                        "id": "b1",
+                        "type": "bar",
+                        "dataset_id": str(dataset.id),
+                        "measures": ["Deals"],
+                        "dimension": dimension,
+                    }
+                ],
+            }
+        ],
+    }
+    dash = Dashboard(
+        workspace_id=dataset.workspace_id,
+        name="S",
+        spec=spec,
+        revision=1,
+        created_by=dataset.created_by,
+    )
+    session.add(dash)
+    await session.flush()
+    pub = Publication(
+        workspace_id=dataset.workspace_id,
+        dashboard_id=dash.id,
+        slug=uuid.uuid4().hex[:22],
+        visibility="public",
+        status="building",
+        k_threshold=5,
+        spec=spec,
+        published_by=dataset.created_by,
+        build_id=uuid.uuid4(),
+    )
+    session.add(pub)
+    await session.flush()
+    return pub
+
+
+async def test_a_superseded_build_changes_nothing(
+    ctx: dict[str, Any], session: AsyncSession
+) -> None:
+    pub = await make_pub(ctx, session)
+    await build_publication(ctx, str(pub.id), str(uuid.uuid4()))  # an older publish's job
+    await session.refresh(pub)
+    assert pub.status == "building" and pub.extract_path is None
+    await build_publication(ctx, str(pub.id), str(pub.build_id))
+    await session.refresh(pub)
+    assert pub.status == "live", pub.error
+
+
+async def test_unpublishing_during_a_build_wins(
+    ctx: dict[str, Any], session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pub = await make_pub(ctx, session)
+    real = _jobs._in_thread
+
+    async def unpublish_mid_build(fn: Any, *args: Any, **kwargs: Any) -> Any:
+        result = await real(fn, *args, **kwargs)
+        if getattr(fn, "__name__", "") == "build_extract":
+            async with _jobs._sessionmaker(ctx)() as s, s.begin():
+                await s.execute(
+                    _update(Publication)
+                    .where(Publication.id == pub.id)
+                    .values(status="unpublished", build_id=None)
+                )
+        return result
+
+    monkeypatch.setattr(_jobs, "_in_thread", unpublish_mid_build)
+    await build_publication(ctx, str(pub.id), str(pub.build_id))
+    await session.refresh(pub)
+    assert pub.status == "unpublished" and pub.extract_path is None
+    files = list(Path(ctx["storage"].extract_path(pub.workspace_id, pub.id)).parent.glob("*"))
+    assert files == []
+
+
+async def test_the_build_rechecks_privacy_on_the_model_it_uses(
+    ctx: dict[str, Any], session: AsyncSession
+) -> None:
+    pub = await make_pub(ctx, session, dimension="email")
+    await build_publication(ctx, str(pub.id), str(pub.build_id))
+    await session.refresh(pub)
+    assert pub.status == "failed" and pub.extract_path is None
+    assert "personal data" in (pub.error or "") or "Review" in (pub.error or "")
+
+
+async def test_stuck_builds_are_marked_failed(ctx: dict[str, Any], session: AsyncSession) -> None:
+    pub = await make_pub(ctx, session)
+    await session.execute(
+        _update(Publication)
+        .where(Publication.id == pub.id)
+        .values(updated_at=_datetime.now(_UTC) - _timedelta(hours=1))
+    )
+    assert await fail_stale_publications(ctx) == 1
+    await session.refresh(pub)
+    assert pub.status == "failed" and "try again" in (pub.error or "").lower()

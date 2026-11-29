@@ -93,3 +93,5 @@ Method: STRIDE per component, plus the OWASP Top 10 for LLM Applications (2025).
 | Public rate limit keys on the socket IP | Rami | Trust X-Forwarded-For only from the deployment's proxy |
 | Published extracts are plain files on local disk | Rami | Move to encrypted object storage with the hosted environment (ADR 0012) |
 | Builder API has no per-user rate limits or JSON body caps | Rami | Add with the hosted environment |
+| Differencing across different widgets or overlapping date presets can narrow a hidden value (single-widget totals are protected by secondary suppression; ADR 0016) | Rami | Cell-level disclosure control across widgets, or limit presets to non-overlapping periods, before sensitive public dashboards |
+| k counts rows, not people | Rami | Entity-level k once the model can mark a person column |

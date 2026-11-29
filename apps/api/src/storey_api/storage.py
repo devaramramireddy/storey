@@ -30,6 +30,13 @@ class LocalStorage:
     def extract_path(self, workspace_id: uuid.UUID, publication_id: uuid.UUID) -> Path:
         return self._path("publications", str(workspace_id), str(publication_id), "extract.json")
 
+    def remove_extracts(self, workspace_id: uuid.UUID, publication_id: uuid.UUID) -> None:
+        """Delete every extract file (live, staged or partial) of a publication."""
+        folder = self.extract_path(workspace_id, publication_id).parent
+        if folder.exists():
+            for f in folder.iterdir():
+                f.unlink(missing_ok=True)
+
     @contextmanager
     def open_write(self, path: Path) -> Iterator[BinaryIO]:
         """Write to a temp file and rename into place, so readers never see partial files."""

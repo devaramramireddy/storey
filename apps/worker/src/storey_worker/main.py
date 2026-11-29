@@ -12,6 +12,7 @@ from storey_worker.jobs import (
     MISSING_RETRIES,
     build_publication,
     build_snapshot,
+    fail_stale_publications,
     ingest_upload,
     ping,
     sweep_stuck_uploads,
@@ -50,7 +51,8 @@ class WorkerSettings:
         func(build_publication, max_tries=1),
     ]
     cron_jobs: ClassVar[list[Any]] = [
-        cron(sweep_stuck_uploads, minute=set(range(0, 60, 5)), run_at_startup=False)
+        cron(sweep_stuck_uploads, minute=set(range(0, 60, 5)), run_at_startup=False),
+        cron(fail_stale_publications, minute=set(range(0, 60, 5)), run_at_startup=False),
     ]
     on_startup = startup
     redis_settings = RedisSettings.from_dsn(Settings().valkey_url)

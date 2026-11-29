@@ -64,25 +64,33 @@ DATES = {"id": "f2", "type": "filter", "dataset_id": DS, "field": "d", "control"
 def test_small_groups_are_removed_and_counted(model: sm.SemanticModel) -> None:
     extract = build_extract(spec([BAR]), model, k=5)
     results = extract["pages"]["p1"]["results"][combination_key({})]
-    assert results["b1"] == {
-        "columns": ["unit_type", "Deals"],
-        "rows": [["Townhouse", 7], ["Villa", 6]],
-    }
-    assert extract["suppressed"] == 1
+    # Apartment (3) is under k; Villa (6) is hidden too, or All - Villa - Townhouse
+    # would reveal Apartment exactly (secondary suppression, review I1).
+    assert results["b1"] == {"columns": ["unit_type", "Deals"], "rows": [["Townhouse", 7]]}
+    assert extract["suppressed"] == 2
     assert extract["k"] == 5
 
 
-def test_every_filter_choice_is_precomputed_and_suppressed(model: sm.SemanticModel) -> None:
+def test_hidden_rows_always_add_up_to_at_least_k() -> None:
+    from storey_api.extract import suppress
+
+    counts = [7, 6, 3]
+    kept = suppress(counts, k=5)
+    assert kept == [True, False, False]
+    assert suppress([7, 6, 5], k=5) == [True, True, True]  # nothing hidden: fine
+    assert suppress([9, 8, 1, 2], k=5) == [True, False, False, False]  # 1+2 < 5, add 8
+    assert suppress([2], k=5) == [False]
+
+
+def test_dropdown_lists_only_values_with_at_least_k_rows(model: sm.SemanticModel) -> None:
     extract = build_extract(spec([BAR, KPI, DROPDOWN]), model, k=5)
     page = extract["pages"]["p1"]
-    choices = page["filters"]["f1"]
-    assert [c["label"] for c in choices] == ["All", "Apartment", "Townhouse", "Villa"]
-    apartment = next(c for c in choices if c["label"] == "Apartment")["key"]
-    villa = next(c for c in choices if c["label"] == "Villa")["key"]
-    assert page["results"][combination_key({"f1": apartment})]["k1"] == {"hidden": True}
-    assert page["results"][combination_key({"f1": apartment})]["b1"]["rows"] == []
-    assert page["results"][combination_key({"f1": villa})]["k1"]["rows"] == [[600.0]]
-    assert len(page["results"]) == 4
+    # Apartment (3 rows) is never listed; Villa is held back with it so the
+    # "All" KPI minus the listed choices can't reveal Apartment's total.
+    assert [c["label"] for c in page["filters"]["f1"]] == ["All", "Townhouse"]
+    townhouse = page["filters"]["f1"][1]["key"]
+    assert page["results"][combination_key({"f1": townhouse})]["k1"]["rows"] == [[350.0]]
+    assert len(page["results"]) == 2
 
 
 def test_date_presets_relative_to_latest_date(model: sm.SemanticModel) -> None:
@@ -114,7 +122,7 @@ def test_too_many_combinations_fail_clearly(
 ) -> None:
     import storey_api.extract as module
 
-    monkeypatch.setattr(module, "MAX_COMBINATIONS", 3)
+    monkeypatch.setattr(module, "MAX_COMBINATIONS", 1)  # All + Townhouse = 2
     with pytest.raises(PublishError, match="too many filter combinations"):
         build_extract(spec([KPI, DROPDOWN]), model, k=5)
     assert MAX_COMBINATIONS == 2000

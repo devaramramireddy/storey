@@ -4,7 +4,6 @@ import re
 import secrets
 import uuid
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -59,6 +58,36 @@ def _columns(scope: sm.Scope, name: str, seen: set[str] | None = None) -> set[st
     return set().union(*[_columns(scope, r, seen) for r in refs]) if refs else set()
 
 
+# These return one row's actual value, so a group of k rows still reveals a person's data.
+ORDER_STATISTICS = {"MIN", "MAX", "MEDIAN"}
+
+
+def _calls(node: Node) -> set[str]:
+    if isinstance(node, Call):
+        return {node.name}.union(*[_calls(a) for a in node.args])
+    if isinstance(node, BinOp):
+        return _calls(node.left) | _calls(node.right)
+    if isinstance(node, Neg):
+        return _calls(node.operand)
+    return set()
+
+
+def _reveals_values(scope: sm.Scope, name: str, seen: set[str] | None = None) -> bool:
+    """True if a measure (or anything it refers to) uses an order statistic."""
+    seen = seen if seen is not None else set()
+    d = scope.definition(name)
+    if d is None or isinstance(d, sm.Column) or d.name.lower() in seen:
+        return False
+    seen.add(d.name.lower())
+    try:
+        tree = parse(d.formula)
+    except FormulaError:
+        return False
+    if _calls(tree) & ORDER_STATISTICS:
+        return True
+    return any(_reveals_values(scope, r, seen) for r in _refs(tree))
+
+
 def field_uses(
     spec: dict[str, Any], model: sm.SemanticModel
 ) -> tuple[list[FieldUse], list[dict[str, Any]]]:
@@ -76,7 +105,9 @@ def field_uses(
                 if not ref:
                     return
                 target, name = resolve_field(model, ds, ref)
-                for column in _columns(model.scope(target), name):
+                scope = model.scope(target)
+                exposed = exposed or _reveals_values(scope, name)
+                for column in _columns(scope, name):
                     uses.append(FieldUse(target.id, column, exposed, widget["id"]))
 
             kind = w["type"]
@@ -148,7 +179,7 @@ async def publish_check(
     issues, row_level, model = await run_check(session, membership.workspace_id, d.spec)
     from storey_api.extract import MAX_COMBINATIONS, count_combinations
 
-    combinations = await run_in_threadpool(count_combinations, d.spec, model)
+    combinations = await run_in_threadpool(count_combinations, d.spec, model, body.k)
     return {
         "issues": [_issue_out(i) for i in issues],
         "row_level_tables": row_level,
@@ -259,6 +290,7 @@ async def publish(
     pub.visibility = body.visibility
     pub.k_threshold = body.k
     pub.status = "building"
+    pub.build_id = uuid.uuid4()
     pub.error = None
     pub.published_by = user.id
     pub.published_at = datetime.now(UTC)
@@ -284,7 +316,7 @@ async def publish(
     await session.refresh(pub)
     out = _publication_out(pub, emails)
     await session.commit()  # the worker must see the publication
-    await queue.enqueue_job("build_publication", str(pub.id))
+    await queue.enqueue_job("build_publication", str(pub.id), str(pub.build_id))
     return out
 
 
@@ -316,10 +348,10 @@ async def unpublish(
     pub = await _publication(session, membership.workspace_id, dashboard_id)
     if pub is None:
         raise HTTPException(404, "Not published")
-    if pub.extract_path:
-        await run_in_threadpool(Path(pub.extract_path).unlink, True)
+    await run_in_threadpool(storage.remove_extracts, pub.workspace_id, pub.id)
     pub.extract_path = None
     pub.extract_sha256 = None
+    pub.build_id = None  # a running build can no longer go live
     pub.status = "unpublished"
     await audit.record(
         session,

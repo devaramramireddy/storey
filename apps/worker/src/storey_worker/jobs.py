@@ -356,52 +356,93 @@ async def _recheck_relationships(
         log.exception("relationship re-check failed for dataset %s", dataset_id)
 
 
-async def build_publication(ctx: dict[str, Any], publication_id: str) -> None:
-    """PUB-1: precompute every widget result per published filter choice (ADR 0016)."""
+PUBLISH_STUCK_AFTER = timedelta(minutes=15)
+
+
+async def build_publication(ctx: dict[str, Any], publication_id: str, build_id: str) -> None:
+    """PUB-1: precompute every widget result per published filter choice (ADR 0016).
+
+    Only the latest publish may go live: the result is written only if the
+    publication is still building with this build_id (review C1), and the
+    privacy check runs again on exactly the model the extract is built from.
+    """
     import hashlib
     import json
-    from datetime import UTC, datetime
 
     from storey_api.extract import PublishError, build_extract
     from storey_api.models import Publication
+    from storey_api.publishing import run_check
 
-    pid = uuid.UUID(publication_id)
+    pid, bid = uuid.UUID(publication_id), uuid.UUID(build_id)
     storage: LocalStorage = ctx["storage"]
     async with _sessionmaker(ctx)() as session:
         pub = await session.get(Publication, pid)
-        if pub is None or pub.status != "building":
+        if pub is None or pub.status != "building" or pub.build_id != bid:
             return
-        model = await load_model(session, pub.workspace_id)
         spec, k, workspace_id = pub.spec, pub.k_threshold, pub.workspace_id
+        issues, _, model = await run_check(session, workspace_id, spec)
 
-    async def finish(**fields: Any) -> None:
+    async def finish(**fields: Any) -> bool:
         async with _sessionmaker(ctx)() as session, session.begin():
-            row = await session.get_one(Publication, pid)
-            for key, value in fields.items():
-                setattr(row, key, value)
+            result = await session.execute(
+                update(Publication)
+                .where(
+                    Publication.id == pid,
+                    Publication.status == "building",
+                    Publication.build_id == bid,
+                )
+                .values(**fields)
+            )
+        return bool(getattr(result, "rowcount", 0))
 
+    if issues:
+        await finish(status="failed", error=f"Publishing stopped: {issues[0].message}")
+        return
+    path = storage.extract_path(workspace_id, pid)
+    staged = path.with_name(f"extract-{bid.hex}.json")
     try:
         extract = await _in_thread(build_extract, spec, model, k)
         extract["published_at"] = datetime.now(UTC).isoformat()
         data = json.dumps(extract, separators=(",", ":"), default=str).encode()
-        path = storage.extract_path(workspace_id, pid)
 
         def write() -> None:
-            with storage.open_write(path) as f:
+            with storage.open_write(staged) as f:
                 f.write(data)
 
         await _in_thread(write)
-        await finish(
+        went_live = await finish(
             status="live",
-            extract_path=str(path),
+            extract_path=str(staged),
             extract_sha256=hashlib.sha256(data).hexdigest(),
             suppressed_rows=int(extract["suppressed"]),
             error=None,
         )
+        # Superseded or unpublished meanwhile: never leave this data on disk.
+        # Once live, older extracts of this publication are no longer served.
+        for old in staged.parent.glob("extract*.json"):
+            if not went_live or old != staged:
+                await _in_thread(old.unlink, True)
     except PublishError as exc:
         await finish(status="failed", error=str(exc))
     except BaseException as exc:
         log.exception("build_publication failed for %s", publication_id)
+        await _in_thread(staged.unlink, True)
         await finish(status="failed", error="Publishing failed. Please try again.")
         if not isinstance(exc, Exception):
             raise
+
+
+async def fail_stale_publications(ctx: dict[str, Any]) -> int:
+    """Builds left by a crashed worker would otherwise stay 'building' forever (review I7)."""
+    from storey_api.models import Publication
+
+    cutoff = datetime.now(UTC) - PUBLISH_STUCK_AFTER
+    async with _sessionmaker(ctx)() as session, session.begin():
+        result = await session.execute(
+            update(Publication)
+            .where(Publication.status == "building", Publication.updated_at < cutoff)
+            .values(
+                status="failed", build_id=None, error="Publishing took too long. Please try again."
+            )
+        )
+    return int(getattr(result, "rowcount", 0) or 0)

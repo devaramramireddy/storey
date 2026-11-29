@@ -13,9 +13,10 @@ from starlette.concurrency import run_in_threadpool
 
 from storey_api import audit
 from storey_api.db import SessionDep
-from storey_api.deps import current_user, require_role
+from storey_api.deps import current_user, get_storage, require_role
 from storey_api.model_loader import load_model
-from storey_api.models import Dashboard, DashboardVersion, Membership, Role, User
+from storey_api.models import Dashboard, DashboardVersion, Membership, Publication, Role, User
+from storey_api.storage import LocalStorage
 from storey_api.widgets import FilterValue, WidgetIncomplete, plan_widget, postprocess
 from storey_dashboard_spec.validate import empty_dashboard, validate
 from storey_formula.errors import FormulaError
@@ -166,9 +167,16 @@ async def rename_dashboard(
 
 @router.delete("/workspaces/{workspace_id}/dashboards/{dashboard_id}", status_code=204)
 async def delete_dashboard(
-    dashboard_id: uuid.UUID, membership: Editors, user: CurrentUser, session: SessionDep
+    dashboard_id: uuid.UUID,
+    membership: Editors,
+    user: CurrentUser,
+    session: SessionDep,
+    storage: Annotated[LocalStorage, Depends(get_storage)],
 ) -> None:
     d = await get_dashboard_row(session, membership.workspace_id, dashboard_id)
+    pub = await session.scalar(select(Publication).where(Publication.dashboard_id == d.id))
+    if pub is not None:  # published data must not outlive the dashboard (review I6)
+        await run_in_threadpool(storage.remove_extracts, pub.workspace_id, pub.id)
     await session.delete(d)
     await audit.record(
         session,

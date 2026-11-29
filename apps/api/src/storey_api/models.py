@@ -294,6 +294,8 @@ class Publication(TimestampedId, Base):
     k_threshold: Mapped[int] = mapped_column(Integer, default=5)
     spec: Mapped[dict[str, Any]] = mapped_column(JSONB)
     extract_path: Mapped[str | None] = mapped_column(Text)
+    # The publish whose build may go live; older builds and unpublish clear it.
+    build_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     extract_sha256: Mapped[str | None] = mapped_column(String(64))
     suppressed_rows: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(Text)

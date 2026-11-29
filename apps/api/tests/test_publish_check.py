@@ -42,6 +42,9 @@ def leads_model() -> sm.SemanticModel:
         measures=[
             sm.Measure("Leads", "COUNT([email])"),
             sm.Measure("Per source", "DIVIDE([Leads], COUNTDISTINCT([source]))"),
+            sm.Measure("Last email", "MAX([email])"),
+            sm.Measure("Median email len", "MEDIAN(LEN([email]))"),
+            sm.Measure("Wrapped", "DIVIDE([Last email], 1)"),
         ],
     )
     return sm.SemanticModel([ds], [])
@@ -70,6 +73,14 @@ def test_nested_measures_resolve_to_columns() -> None:
         ("email", False),
         ("source", False),
     }
+
+
+def test_order_statistics_show_one_rows_value() -> None:
+    # MIN/MAX/MEDIAN return an actual value from one row, even in groups of k (review I3).
+    for measure in ["Last email", "Median email len", "Wrapped"]:
+        assert uses_of({"id": "k", "type": "kpi", "dataset_id": DS, "measure": measure}) == {
+            ("email", True)
+        }, measure
 
 
 def test_filters_kpi_time_and_table_rows_are_exposed() -> None:
@@ -329,7 +340,7 @@ async def test_publish_queues_the_extract_and_keeps_the_slug(
         and body["url"] == f"/p/{body['slug']}"
     )
     pub = (await session.scalars(select(Publication))).one()
-    assert queue.jobs[-1] == ("build_publication", (str(pub.id),))
+    assert queue.jobs[-1] == ("build_publication", (str(pub.id), str(pub.build_id)))
     assert pub.spec["pages"][0]["widgets"][0]["id"] == "b2"
     again = await publish(
         client,
@@ -386,12 +397,13 @@ async def test_row_level_tables_need_confirmation_when_public(
 
 
 async def test_unpublish_removes_the_extract(
-    client: httpx.AsyncClient, setup: dict[str, Any], session: AsyncSession, tmp_path: Path
+    client: httpx.AsyncClient, setup: dict[str, Any], session: AsyncSession, storage: Any
 ) -> None:
     await save_widgets(client, setup, [source_bar(setup["ds"])])
     await publish(client, setup, {"visibility": "public", "k": 5})
     pub = (await session.scalars(select(Publication))).one()
-    extract = tmp_path / "extract.json"
+    extract = storage.extract_path(pub.workspace_id, pub.id)
+    extract.parent.mkdir(parents=True, exist_ok=True)
     extract.write_text("{}")
     pub.extract_path, pub.status = str(extract), "live"
     await session.flush()
@@ -434,7 +446,7 @@ async def test_check_reports_how_many_filter_combinations_will_be_precomputed(
             headers=auth(),
         )
     ).json()
-    assert body["combinations"] >= 2
+    assert body["combinations"] == 1  # one-row sources are never listed as choices
     assert body["max_combinations"] == 2000
 
 
@@ -462,3 +474,19 @@ async def test_check_issues_link_to_the_dataset(
         )
     ).json()
     assert body["issues"][0]["dataset_id"] == setup["ds"]
+
+
+async def test_deleting_a_dashboard_removes_its_published_data(
+    client: httpx.AsyncClient, setup: dict[str, Any], session: AsyncSession, storage: Any
+) -> None:
+    await save_widgets(client, setup, [source_bar(setup["ds"])])
+    await publish(client, setup, {"visibility": "public", "k": 5})
+    pub = (await session.scalars(select(Publication))).one()
+    extract = storage.extract_path(pub.workspace_id, pub.id).with_name("extract-abc.json")
+    extract.parent.mkdir(parents=True, exist_ok=True)
+    extract.write_text("{}")
+    r = await client.delete(
+        f"/workspaces/{setup['ws']}/dashboards/{setup['d']['id']}", headers=auth()
+    )
+    assert r.status_code == 204
+    assert not extract.exists()

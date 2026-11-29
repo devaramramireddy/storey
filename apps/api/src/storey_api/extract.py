@@ -66,8 +66,26 @@ def _date_presets(widget: dict[str, Any], latest: date) -> list[Choice]:
     ]
 
 
+def suppress(counts: list[int], k: int) -> list[bool]:
+    """Which groups may be shown (ADR 0016, review I1).
+
+    Groups under k rows are hidden (primary). If the hidden rows together are
+    still fewer than k, the smallest shown groups are hidden as well
+    (secondary), so "total minus what is shown" never reveals a small group.
+    """
+    keep = [c >= k for c in counts]
+    hidden = sum(c for c, kept in zip(counts, keep, strict=True) if not kept)
+    if 0 < hidden < k:
+        for i in sorted((i for i, kept in enumerate(keep) if kept), key=lambda i: counts[i]):
+            keep[i] = False
+            hidden += counts[i]
+            if hidden >= k:
+                break
+    return keep
+
+
 def filter_choices(
-    widget: dict[str, Any], model: sm.SemanticModel, executor: Executor
+    widget: dict[str, Any], model: sm.SemanticModel, executor: Executor, k: int = 5
 ) -> list[Choice]:
     ds, field = widget["dataset_id"], widget["field"]
     if widget["control"] == "date_range":
@@ -82,7 +100,9 @@ def filter_choices(
         sort=[(field, "asc")],
         limit=MAX_DROPDOWN_VALUES,
     )
-    values = [r[0] for r in executor.run(compile_query(model, query).sql).rows if r[0] is not None]
+    rows = executor.run(compile_query(model, query, include_row_count=True).sql).rows
+    shown = suppress([int(r[-1] or 0) for r in rows], k)
+    values = [r[0] for r, ok in zip(rows, shown, strict=True) if ok and r[0] is not None]
     return [Choice("all", "All", None)] + [
         Choice(f"v{i}", str(v), FilterValue(ds, field, values=[v])) for i, v in enumerate(values)
     ]
@@ -103,7 +123,8 @@ def _widget_result(
     except (WidgetIncomplete, QueryError, FormulaError, ValueError) as err:
         return {"error": getattr(err, "message", None) or str(err)}, 0
     columns = [c for c in result.columns if c != ROW_COUNT]
-    kept = [list(r[:-1]) for r in result.rows if int(r[-1] or 0) >= k]
+    shown = suppress([int(r[-1] or 0) for r in result.rows], k)
+    kept = [list(r[:-1]) for r, ok in zip(result.rows, shown, strict=True) if ok]
     removed = len(result.rows) - len(kept)
     single_value = widget["type"] == "kpi" and not (
         widget.get("time_field") and widget.get("grain")
@@ -147,7 +168,7 @@ def build_extract(spec: dict[str, Any], model: sm.SemanticModel, k: int) -> dict
         choices: dict[str, list[Choice]] = {}
         for w in filters:
             try:
-                choices[w["id"]] = filter_choices(w, model, executor)
+                choices[w["id"]] = filter_choices(w, model, executor, k)
             except (QueryError, FormulaError) as err:
                 raise PublishError(
                     f"The filter '{w.get('title') or w['field']}' can't be published: "
@@ -190,7 +211,7 @@ def build_extract(spec: dict[str, Any], model: sm.SemanticModel, k: int) -> dict
     return extract
 
 
-def count_combinations(spec: dict[str, Any], model: sm.SemanticModel) -> int:
+def count_combinations(spec: dict[str, Any], model: sm.SemanticModel, k: int = 5) -> int:
     executor = executor_for(model)
     total = 0
     for page in spec["pages"]:
@@ -198,7 +219,7 @@ def count_combinations(spec: dict[str, Any], model: sm.SemanticModel) -> int:
         for w in page["widgets"]:
             if w["type"] == "filter" and w.get("field") and w.get("dataset_id"):
                 try:
-                    count *= len(filter_choices(w, model, executor))
+                    count *= len(filter_choices(w, model, executor, k))
                 except (QueryError, FormulaError):
                     continue
         total += count
