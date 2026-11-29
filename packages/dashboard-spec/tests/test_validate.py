@@ -145,3 +145,9 @@ def test_oversized_spec_rejected() -> None:
 
 def test_non_object_is_rejected() -> None:
     assert validate([]) != []
+
+
+def test_empty_dashboard_is_valid() -> None:
+    from storey_dashboard_spec.validate import empty_dashboard
+
+    assert validate(empty_dashboard("Sales")) == []

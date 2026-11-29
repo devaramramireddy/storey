@@ -99,3 +99,22 @@ def validate(spec: Any) -> list[str]:
                         "is not a widget on this page"
                     )
     return problems[:MAX_ERRORS]
+
+
+def empty_dashboard(title: str) -> dict[str, Any]:
+    """Same shape as the TypeScript emptyDashboard()."""
+    import uuid
+
+    return {
+        "version": 1,
+        "title": title[:120] or "Untitled",
+        "theme": {"palette": "storey", "mode": "light", "font": "inter"},
+        "pages": [
+            {
+                "id": f"p{uuid.uuid4().hex[:12]}",
+                "title": "Page 1",
+                "widgets": [],
+                "layout": {"desktop": []},
+            }
+        ],
+    }

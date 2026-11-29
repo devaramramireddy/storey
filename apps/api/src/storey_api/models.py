@@ -244,3 +244,34 @@ class Relationship(TimestampedId, Base):
     to_column: Mapped[str] = mapped_column(String(63))
     cardinality: Mapped[str] = mapped_column(String(20))
     error: Mapped[str | None] = mapped_column(Text)  # new data broke it; never joined
+
+
+class Dashboard(TimestampedId, Base):
+    """Draft dashboard (DSH-1, DSH-7). `revision` guards concurrent autosaves."""
+
+    __tablename__ = "dashboard"
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspace.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    spec: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id"))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class DashboardVersion(TimestampedId, Base):
+    """Immutable saved version of a dashboard (DSH-7)."""
+
+    __tablename__ = "dashboard_version"
+
+    dashboard_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("dashboard.id", ondelete="CASCADE"), index=True
+    )
+    number: Mapped[int] = mapped_column(Integer)
+    spec: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    note: Mapped[str] = mapped_column(String(200), default="")
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id"))
