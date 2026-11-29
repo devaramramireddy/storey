@@ -2181,6 +2181,7 @@ dependencies = [
     { name = "redis" },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "storey-ingest" },
+    { name = "storey-privacy" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -2198,6 +2199,7 @@ requires-dist = [
     { name = "redis", specifier = ">=5.2" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
     { name = "storey-ingest", editable = "packages/ingest" },
+    { name = "storey-privacy", editable = "packages/privacy" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
 ]
 

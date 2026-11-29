@@ -16,6 +16,7 @@ dependencies = [
   "python-multipart>=0.0.20",
   "storey-ingest",
   "arq>=0.26",
+  "storey-privacy",
 ]
 
 [build-system]
@@ -27,3 +28,4 @@ packages = ["src/storey_api"]
 
 [tool.uv.sources]
 storey-ingest = { workspace = true }
+storey-privacy = { workspace = true }

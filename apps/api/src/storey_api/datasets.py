@@ -14,6 +14,7 @@ from storey_api.db import SessionDep
 from storey_api.deps import Queue, current_user, get_queue, require_role
 from storey_api.models import (
     Dataset,
+    DatasetColumn,
     Membership,
     Role,
     Snapshot,
@@ -23,6 +24,7 @@ from storey_api.models import (
 )
 from storey_api.uploads import EDITORS, UploadOut, get_upload_for, to_out
 from storey_ingest.schema import ColumnType
+from storey_privacy.levels import Level, PiiType, level_rank
 
 router = APIRouter()
 READERS = (Role.OWNER, Role.EDITOR, Role.STEWARD)
@@ -78,6 +80,23 @@ class DatasetOut(BaseModel):
     name: str
     pinned: bool
     current_snapshot: SnapshotOut | None
+    needs_review: int = 0
+
+
+class ClassifiedColumnOut(BaseModel):
+    name: str
+    type: str
+    classification: str
+    pii_type: str | None
+    quasi_identifier: bool
+    detected_classification: str
+    detected_pii_type: str | None
+    source: str
+    reviewed: bool
+
+
+class DatasetDetail(DatasetOut):
+    columns: list[ClassifiedColumnOut]
 
 
 def unprocessable(message: str) -> HTTPException:
@@ -201,13 +220,49 @@ async def _snapshot_out(session: SessionDep, snapshot_id: uuid.UUID | None) -> S
     )
 
 
+async def _needs_review(session: SessionDep, dataset_id: uuid.UUID) -> int:
+    count = await session.scalar(
+        select(func.count())
+        .select_from(DatasetColumn)
+        .where(DatasetColumn.dataset_id == dataset_id, DatasetColumn.reviewed.is_(False))
+    )
+    return int(count or 0)
+
+
 async def _dataset_out(session: SessionDep, dataset: Dataset) -> DatasetOut:
     return DatasetOut(
         id=dataset.id,
         name=dataset.name,
         pinned=dataset.pinned_snapshot_id is not None,
         current_snapshot=await _snapshot_out(session, dataset.current_snapshot_id),
+        needs_review=await _needs_review(session, dataset.id),
     )
+
+
+def _column_out(c: DatasetColumn) -> ClassifiedColumnOut:
+    return ClassifiedColumnOut(
+        name=c.name,
+        type=c.type,
+        classification=c.classification,
+        pii_type=c.pii_type,
+        quasi_identifier=c.quasi_identifier,
+        detected_classification=c.detected_classification,
+        detected_pii_type=c.detected_pii_type,
+        source=c.source,
+        reviewed=c.reviewed,
+    )
+
+
+async def _detail(session: SessionDep, dataset: Dataset) -> DatasetDetail:
+    columns = (
+        await session.scalars(
+            select(DatasetColumn)
+            .where(DatasetColumn.dataset_id == dataset.id)
+            .order_by(DatasetColumn.name)
+        )
+    ).all()
+    base = await _dataset_out(session, dataset)
+    return DatasetDetail(**base.model_dump(), columns=[_column_out(c) for c in columns])
 
 
 async def _dataset_for(
@@ -309,3 +364,99 @@ async def unpin_snapshot(
         target_id=str(dataset.id),
     )
     return await _dataset_out(session, dataset)
+
+
+@router.get("/workspaces/{workspace_id}/datasets/{dataset_id}")
+async def get_dataset(
+    dataset_id: uuid.UUID,
+    membership: Annotated[Membership, Depends(require_role(*READERS))],
+    session: SessionDep,
+) -> DatasetDetail:
+    return await _detail(session, await _dataset_for(session, membership.workspace_id, dataset_id))
+
+
+class ClassifyBody(BaseModel):
+    classification: Level
+    pii_type: PiiType | None
+    reason: str | None = None
+
+
+@router.patch("/workspaces/{workspace_id}/datasets/{dataset_id}/columns/{column_name}")
+async def classify_column(
+    dataset_id: uuid.UUID,
+    column_name: str,
+    body: ClassifyBody,
+    membership: Annotated[Membership, Depends(require_role(*READERS))],
+    user: Annotated[User, Depends(current_user)],
+    session: SessionDep,
+) -> ClassifiedColumnOut:
+    """ING-5 override. Lowering below the detected level needs a reason (audited)."""
+    dataset = await _dataset_for(session, membership.workspace_id, dataset_id)
+    column = await session.scalar(
+        select(DatasetColumn).where(
+            DatasetColumn.dataset_id == dataset.id,
+            func.lower(DatasetColumn.name) == column_name.lower(),
+        )
+    )
+    if column is None:
+        raise HTTPException(404, "Column not found")
+    reason = " ".join((body.reason or "").split())
+    lowered = level_rank(body.classification) < level_rank(column.detected_classification)
+    if lowered and not 5 <= len(reason) <= 500:
+        raise unprocessable(
+            "Explain why this column is less sensitive than detected (5 to 500 characters)"
+        )
+    details = {
+        "column": column.name,
+        "from": column.classification,
+        "to": body.classification,
+        "pii_from": column.pii_type,
+        "pii_to": body.pii_type,
+        "reason": reason or None,
+    }
+    column.classification = body.classification
+    column.pii_type = body.pii_type
+    column.source = "user"
+    column.reviewed = True
+    column.updated_by = user.id
+    await audit.record(
+        session,
+        "column.classify",
+        actor=user,
+        workspace_id=membership.workspace_id,
+        target_type="dataset",
+        target_id=str(dataset.id),
+        metadata=details,
+    )
+    return _column_out(column)
+
+
+@router.post("/workspaces/{workspace_id}/datasets/{dataset_id}/columns/review")
+async def mark_reviewed(
+    dataset_id: uuid.UUID,
+    membership: Annotated[Membership, Depends(require_role(*READERS))],
+    user: Annotated[User, Depends(current_user)],
+    session: SessionDep,
+) -> DatasetDetail:
+    dataset = await _dataset_for(session, membership.workspace_id, dataset_id)
+    pending = (
+        await session.scalars(
+            select(DatasetColumn).where(
+                DatasetColumn.dataset_id == dataset.id, DatasetColumn.reviewed.is_(False)
+            )
+        )
+    ).all()
+    for column in pending:
+        column.reviewed = True
+        column.updated_by = user.id
+    await audit.record(
+        session,
+        "dataset.review",
+        actor=user,
+        workspace_id=membership.workspace_id,
+        target_type="dataset",
+        target_id=str(dataset.id),
+        metadata={"columns": [c.name for c in pending]},
+    )
+    await session.flush()
+    return await _detail(session, dataset)
