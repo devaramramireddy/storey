@@ -1,6 +1,8 @@
-import { Link, useParams } from "react-router";
+import { useId, useState, type FormEvent } from "react";
+import { Link, useNavigate, useParams } from "react-router";
 
-import { useDatasets, useWorkspace } from "../queries";
+import { useDashboards, useDatasets, useWorkspace } from "../queries";
+import { useSession } from "../session-context";
 import { canEdit, canReadData } from "../permissions";
 import { Shell } from "./Shell";
 import { buttonClass, ErrorScreen, Loading, secondaryButtonClass } from "./ui";
@@ -76,12 +78,90 @@ export default function Home() {
           )}
         </section>
       )}
-      <section aria-labelledby="dashboards-heading" className="flex flex-col gap-2">
+      {readable && <DashboardsSection workspaceId={ws.id} editable={canEdit(ws)} />}
+    </Shell>
+  );
+}
+
+function DashboardsSection({ workspaceId, editable }: { workspaceId: string; editable: boolean }) {
+  const dashboards = useDashboards(workspaceId);
+  const { api } = useSession();
+  const navigate = useNavigate();
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const nameId = useId();
+
+  async function create(e: FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) return setError("Enter a dashboard name");
+    try {
+      const d = await api.createDashboard(workspaceId, name.trim());
+      navigate(`/w/${workspaceId}/dashboards/${d.id}/edit`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't create the dashboard");
+    }
+  }
+
+  return (
+    <section aria-labelledby="dashboards-heading" className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="dashboards-heading" className="text-xl font-semibold">
           Dashboards
         </h2>
-        <p className="text-slate-600">No dashboards yet</p>
-      </section>
-    </Shell>
+        {editable && !creating && (
+          <button type="button" className={buttonClass} onClick={() => setCreating(true)}>
+            New dashboard
+          </button>
+        )}
+      </div>
+      {creating && (
+        <form onSubmit={create} className="flex flex-wrap items-end gap-2">
+          <div className="flex flex-col gap-1">
+            <label htmlFor={nameId} className="text-sm font-medium">
+              Dashboard name
+            </label>
+            <input
+              id={nameId}
+              value={name}
+              maxLength={120}
+              onChange={(e) => setName(e.target.value)}
+              className="rounded border border-slate-300 px-3 py-2"
+            />
+          </div>
+          <button type="submit" className={buttonClass}>
+            Create
+          </button>
+          <button type="button" className={secondaryButtonClass} onClick={() => setCreating(false)}>
+            Cancel
+          </button>
+          {error && (
+            <p role="alert" className="w-full text-sm text-red-700">
+              {error}
+            </p>
+          )}
+        </form>
+      )}
+      {dashboards.data?.length === 0 && <p className="text-slate-600">No dashboards yet</p>}
+      {dashboards.data && dashboards.data.length > 0 && (
+        <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+          {dashboards.data.map((d) => (
+            <li key={d.id} className="flex items-center justify-between gap-2 p-4">
+              <Link to={`/w/${workspaceId}/dashboards/${d.id}`} className="font-medium underline">
+                {d.name}
+              </Link>
+              {editable && (
+                <Link
+                  to={`/w/${workspaceId}/dashboards/${d.id}/edit`}
+                  className="text-sm underline"
+                >
+                  Edit
+                </Link>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

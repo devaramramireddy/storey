@@ -24,6 +24,8 @@ export class ApiError extends Error {
 function messageFrom(status: number, body: unknown): string {
   const detail = (body as { detail?: unknown } | null)?.detail;
   if (typeof detail === "string") return detail;
+  if (detail && typeof detail === "object" && "message" in detail)
+    return String((detail as { message: unknown }).message);
   if (Array.isArray(detail) && detail.length > 0) {
     const msg = String((detail[0] as { msg?: unknown }).msg ?? "");
     return msg.replace(/^Value error, /, "") || "Please check what you entered";
@@ -214,6 +216,25 @@ export interface SemanticQueryBody {
   limit?: number;
 }
 
+export interface DashboardSummary {
+  id: string;
+  name: string;
+  updated_at: string;
+}
+
+export interface DashboardRecord extends DashboardSummary {
+  spec: import("@storey/dashboard-spec").Dashboard;
+  revision: number;
+}
+
+export interface DashboardVersionInfo {
+  number: number;
+  note: string;
+  created_at: string;
+}
+
+export type WidgetResult = { columns: string[]; rows: unknown[][] } | { error: string };
+
 export interface Api {
   fetchMe(): Promise<Me>;
   fetchWorkspace(id: string): Promise<Workspace>;
@@ -252,9 +273,34 @@ export interface Api {
   createRelationship(workspaceId: string, body: RelationshipBody): Promise<ModelRelationship>;
   deleteRelationship(workspaceId: string, relationshipId: string): Promise<void>;
   runQuery(workspaceId: string, body: SemanticQueryBody): Promise<QueryResult>;
+  listDashboards(ws: string): Promise<DashboardSummary[]>;
+  createDashboard(ws: string, name: string): Promise<DashboardRecord>;
+  getDashboard(ws: string, id: string): Promise<DashboardRecord>;
+  deleteDashboard(ws: string, id: string): Promise<void>;
+  saveDashboardSpec(
+    ws: string,
+    id: string,
+    spec: DashboardRecord["spec"],
+    revision: number,
+  ): Promise<DashboardRecord>;
+  listDashboardVersions(ws: string, id: string): Promise<DashboardVersionInfo[]>;
+  createDashboardVersion(ws: string, id: string, note: string): Promise<DashboardVersionInfo>;
+  restoreDashboardVersion(ws: string, id: string, n: number): Promise<DashboardRecord>;
+  dashboardData(
+    ws: string,
+    id: string,
+    pageId: string,
+    filters: Record<string, { values?: unknown[]; from?: string; to?: string }>,
+  ): Promise<{ widgets: Record<string, WidgetResult> }>;
+  filterOptions(
+    ws: string,
+    id: string,
+    widgetId: string,
+  ): Promise<{ values?: unknown[]; min?: string | null; max?: string | null }>;
 }
 
 const wsPath = (ws: string) => `/workspaces/${encodeURIComponent(ws)}`;
+const dashPath = (ws: string, id: string) => `${wsPath(ws)}/dashboards/${encodeURIComponent(id)}`;
 
 export function createApi(baseUrl: string, getToken: () => Promise<string | null>): Api {
   async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -313,6 +359,39 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     deleteRelationship: async (ws, id) => {
       await request(`${wsPath(ws)}/relationships/${encodeURIComponent(id)}`, { method: "DELETE" });
     },
+    listDashboards: (ws) => request<DashboardSummary[]>(`${wsPath(ws)}/dashboards`),
+    createDashboard: (ws, name) =>
+      request<DashboardRecord>(`${wsPath(ws)}/dashboards`, {
+        method: "POST",
+        body: JSON.stringify({ name }),
+      }),
+    getDashboard: (ws, id) => request<DashboardRecord>(`${dashPath(ws, id)}`),
+    deleteDashboard: async (ws, id) => {
+      await request(`${dashPath(ws, id)}`, { method: "DELETE" });
+    },
+    saveDashboardSpec: (ws, id, spec, revision) =>
+      request<DashboardRecord>(`${dashPath(ws, id)}/spec`, {
+        method: "PUT",
+        body: JSON.stringify({ spec, revision }),
+      }),
+    listDashboardVersions: (ws, id) =>
+      request<DashboardVersionInfo[]>(`${dashPath(ws, id)}/versions`),
+    createDashboardVersion: (ws, id, note) =>
+      request<DashboardVersionInfo>(`${dashPath(ws, id)}/versions`, {
+        method: "POST",
+        body: JSON.stringify({ note }),
+      }),
+    restoreDashboardVersion: (ws, id, n) =>
+      request<DashboardRecord>(`${dashPath(ws, id)}/versions/${n}/restore`, { method: "POST" }),
+    dashboardData: (ws, id, pageId, filters) =>
+      request(`${dashPath(ws, id)}/data`, {
+        method: "POST",
+        body: JSON.stringify({ page_id: pageId, filters }),
+      }),
+    filterOptions: (ws, id, widgetId) =>
+      request(`${dashPath(ws, id)}/filters/${encodeURIComponent(widgetId)}/options`, {
+        method: "POST",
+      }),
     runQuery: (ws, body) =>
       request<QueryResult>(`${wsPath(ws)}/query`, { method: "POST", body: JSON.stringify(body) }),
     getDataset: (ws, id) =>

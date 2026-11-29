@@ -87,12 +87,14 @@ describe("signed in", () => {
         return HttpResponse.json(WS, { status: 201 });
       }),
       http.get(`${API}/workspaces/${WS.id}`, () => HttpResponse.json(WS)),
+      http.get(`${API}/workspaces/${WS.id}/datasets`, () => HttpResponse.json([])),
+      http.get(`${API}/workspaces/${WS.id}/dashboards`, () => HttpResponse.json([])),
     );
     const { container } = renderApp("/workspaces/new", new FakeAuth(ALICE));
     await userEvent.type(await screen.findByLabelText("Workspace name"), "Acme Realty");
     await userEvent.click(screen.getByRole("button", { name: "Create workspace" }));
     expect(await screen.findByRole("heading", { name: "Acme Realty" })).toBeInTheDocument();
-    expect(screen.getByText("No dashboards yet")).toBeInTheDocument();
+    expect(await screen.findByText("No dashboards yet")).toBeInTheDocument();
     expect(body).toEqual({ name: "Acme Realty" });
     expect(authHeader).toBe("Bearer token-alice");
     await expectNoA11yViolations(container);

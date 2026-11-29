@@ -155,3 +155,12 @@ export function useModelActions(workspaceId: string) {
     ),
   };
 }
+
+export function useDashboards(workspaceId: string, enabled = true) {
+  const { api } = useSession();
+  return useQuery({
+    queryKey: ["dashboards", workspaceId],
+    queryFn: () => api.listDashboards(workspaceId),
+    enabled,
+  });
+}

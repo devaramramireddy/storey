@@ -5,6 +5,8 @@ import type { AuthClient } from "./auth";
 import Callback from "./pages/Callback";
 import ConfirmSchema from "./pages/ConfirmSchema";
 import CreateWorkspace from "./pages/CreateWorkspace";
+import DashboardEditor from "./pages/DashboardEditor";
+import DashboardView from "./pages/DashboardView";
 import DatasetPage from "./pages/DatasetPage";
 import Home from "./pages/Home";
 import Landing from "./pages/Landing";
@@ -80,6 +82,22 @@ export default function App({ auth, apiBaseUrl }: { auth: AuthClient; apiBaseUrl
           element={
             <SignedIn>
               <ModelPage />
+            </SignedIn>
+          }
+        />
+        <Route
+          path="/w/:id/dashboards/:dashboardId/edit"
+          element={
+            <SignedIn>
+              <DashboardEditor />
+            </SignedIn>
+          }
+        />
+        <Route
+          path="/w/:id/dashboards/:dashboardId"
+          element={
+            <SignedIn>
+              <DashboardView />
             </SignedIn>
           }
         />
