@@ -26,6 +26,9 @@ class ColumnProposal:
     sample: list[str | None]
     warnings: list[str] = field(default_factory=list)
     format: str | None = None  # strptime format for date/datetime parsed from text
+    classification: str = "internal"  # ING-5, from storey_privacy.detect_column
+    pii_type: str | None = None
+    quasi_identifier: bool = False
 
 
 @dataclass

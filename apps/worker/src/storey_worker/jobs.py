@@ -6,11 +6,13 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from storey_api import audit
 from storey_api.models import (
     Dataset,
+    DatasetColumn,
     Snapshot,
     SnapshotColumn,
     Upload,
@@ -148,6 +150,7 @@ async def build_snapshot(ctx: dict[str, Any], upload_id: str) -> None:
                     type=column.type,
                 )
             )
+        await _sync_dataset_columns(session, dataset.id, table, included)
         if dataset.pinned_snapshot_id is None:
             dataset.current_snapshot_id = snapshot.id  # ING-6: latest unless pinned
         actor = await session.get(User, upload.created_by)
@@ -167,3 +170,45 @@ async def build_snapshot(ctx: dict[str, Any], upload_id: str) -> None:
         row = await session.get_one(Upload, uid)
         row.status = UploadStatus.READY
         row.error = None
+
+
+async def _sync_dataset_columns(
+    session: AsyncSession,
+    dataset_id: uuid.UUID,
+    table: TableProposal,
+    included: list[ConfirmedColumn],
+) -> None:
+    """Record detected classifications (ING-5). User choices survive new versions;
+    columns that disappear are dropped, so they are re-detected if they return."""
+    existing = {
+        row.name.lower(): row
+        for row in await session.scalars(
+            select(DatasetColumn).where(DatasetColumn.dataset_id == dataset_id)
+        )
+    }
+    proposed = {c.name: c for c in table.columns}
+    keep: set[str] = set()
+    for column in included:
+        detected = proposed[column.source]
+        key = column.name.lower()
+        keep.add(key)
+        row = existing.get(key)
+        if row is None:
+            row = DatasetColumn(dataset_id=dataset_id, name=column.name)
+            session.add(row)
+        row.name = column.name
+        row.type = column.type
+        changed = row.detected_pii_type != detected.pii_type
+        row.detected_classification = detected.classification
+        row.detected_pii_type = detected.pii_type
+        if row.source == "user":
+            continue
+        row.classification = detected.classification
+        row.pii_type = detected.pii_type
+        row.quasi_identifier = detected.quasi_identifier
+        row.source = "detected"
+        if changed or row.reviewed is None:
+            row.reviewed = detected.pii_type is None
+    gone = [row.id for key, row in existing.items() if key not in keep]
+    if gone:
+        await session.execute(delete(DatasetColumn).where(DatasetColumn.id.in_(gone)))

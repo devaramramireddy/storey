@@ -8,9 +8,11 @@ import polars as pl
 
 from storey_ingest.infer import infer_type, safe_column_names
 from storey_ingest.schema import ColumnProposal, ColumnType, FileFormat, IngestError, TableProposal
+from storey_privacy.detect import detect_column
 
 SAMPLE_ROWS = 10_000
 SHOWN_SAMPLES = 5
+DETECTION_ROWS = 1000
 CP1252_WARNING = "The file is not UTF-8; read it as Windows-1252. Check accented characters."
 
 
@@ -38,15 +40,20 @@ def columns_from_rows(
     for i, name in enumerate(names):
         values = [row[i] if i < len(row) else None for row in rows]
         result = infer_type(values)
+        original = (header[i] or "").strip()
+        detection = detect_column(original or name, values)
         columns.append(
             ColumnProposal(
                 name=name,
-                original_name=(header[i] or "").strip(),
+                original_name=original,
                 type=result.type,
                 nullable=any(v is None or v.strip() == "" for v in values),
                 sample=[v if v not in ("",) else None for v in values[:SHOWN_SAMPLES]],
                 warnings=result.warnings,
                 format=result.format,
+                classification=detection.level,
+                pii_type=detection.pii_type,
+                quasi_identifier=detection.quasi_identifier,
             )
         )
     return columns
@@ -98,7 +105,7 @@ def propose_parquet(path: Path) -> TableProposal:
     try:
         schema = pl.read_parquet_schema(path)
         row_count = pl.scan_parquet(path).select(pl.len()).collect().item()
-        head = pl.read_parquet(path, n_rows=SHOWN_SAMPLES)
+        head = pl.read_parquet(path, n_rows=DETECTION_ROWS)
     except Exception as exc:  # polars raises several error types for corrupt files
         raise IngestError("This Parquet file could not be read. It may be damaged.") from exc
     if row_count == 0:
@@ -107,14 +114,18 @@ def propose_parquet(path: Path) -> TableProposal:
     names = safe_column_names(raw)
     columns = []
     for raw_name, name in zip(raw, names, strict=True):
-        series = head.get_column(raw_name)
+        values = [None if v is None else str(v) for v in head.get_column(raw_name).to_list()]
+        detection = detect_column(raw_name, values)
         columns.append(
             ColumnProposal(
                 name=name,
                 original_name=raw_name,
                 type=_parquet_type(schema[raw_name]),
                 nullable=True,
-                sample=[None if v is None else str(v) for v in series.to_list()],
+                sample=values[:SHOWN_SAMPLES],
+                classification=detection.level,
+                pii_type=detection.pii_type,
+                quasi_identifier=detection.quasi_identifier,
             )
         )
     return TableProposal("main", "Data", None, columns, int(row_count))

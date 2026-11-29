@@ -161,3 +161,30 @@ class SnapshotColumn(Base):
     name: Mapped[str] = mapped_column(String(63))
     original_name: Mapped[str] = mapped_column(String(255))
     type: Mapped[str] = mapped_column(String(20))
+
+
+class DatasetColumn(Base):
+    """Governance per dataset column (ING-5). Survives new snapshots; user choices win."""
+
+    __tablename__ = "dataset_column"
+    __table_args__ = (
+        Index("uq_dataset_column_name", "dataset_id", func.lower("name"), unique=True),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid7)
+    dataset_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("dataset.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(63))
+    type: Mapped[str] = mapped_column(String(20))
+    classification: Mapped[str] = mapped_column(String(20))
+    pii_type: Mapped[str | None] = mapped_column(String(30))
+    quasi_identifier: Mapped[bool] = mapped_column(default=False)
+    detected_classification: Mapped[str] = mapped_column(String(20))
+    detected_pii_type: Mapped[str | None] = mapped_column(String(30))
+    source: Mapped[str] = mapped_column(String(10), default="detected")  # detected | user
+    reviewed: Mapped[bool] = mapped_column(default=False)
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_account.id"))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

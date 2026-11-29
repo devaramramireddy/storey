@@ -107,3 +107,18 @@ def test_password_protected_xlsx_has_clear_message(tmp_path: Path) -> None:
     path = write(tmp_path, "secret.xlsx", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 100)
     with pytest.raises(IngestError, match="password-protected"):
         detect_format(path, "secret.xlsx")
+
+
+def test_proposal_carries_pii_classification() -> None:
+    [table] = propose(SAMPLES / "leads.csv", "csv")
+    by_name = {c.name: c for c in table.columns}
+    assert (by_name["email"].pii_type, by_name["email"].classification) == ("email", "confidential")
+    assert by_name["full_name"].pii_type == "name"
+    assert (by_name["lead_id"].pii_type, by_name["lead_id"].classification) == (None, "internal")
+
+
+def test_parquet_proposal_carries_pii_classification(tmp_path: Path) -> None:
+    path = tmp_path / "p.parquet"
+    pl.DataFrame({"email": [f"u{i}@example.com" for i in range(20)]}).write_parquet(path)
+    [table] = propose(path, "parquet")
+    assert table.columns[0].pii_type == "email"

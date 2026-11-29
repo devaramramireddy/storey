@@ -276,3 +276,84 @@ async def test_50mb_csv_ready_within_60_seconds(ctx: dict[str, Any], session: As
     assert snapshot.row_count == expected_rows
     print(f"50 MB CSV ({expected_rows} rows) ready in {elapsed:.1f}s")
     assert elapsed < 60, f"took {elapsed:.1f}s"
+
+
+async def build(
+    ctx: dict[str, Any], session: AsyncSession, data: bytes, like: Dataset | None = None
+) -> Dataset:
+    upload = await make_upload(ctx, session, data, "leads.csv", like=like)
+    await ingest_upload(ctx, str(upload.id))
+    upload = await reload(session, upload)
+    dataset = await confirm(session, upload, like)
+    await build_snapshot(ctx, str(upload.id))
+    upload = await reload(session, upload)
+    assert upload.status == "ready", upload.error
+    await session.refresh(dataset)
+    return dataset
+
+
+async def dataset_columns(session: AsyncSession, dataset: Dataset) -> dict[str, Any]:
+    from storey_api.models import DatasetColumn
+
+    rows = (
+        await session.scalars(select(DatasetColumn).where(DatasetColumn.dataset_id == dataset.id))
+    ).all()
+    for row in rows:
+        await session.refresh(row)
+    return {r.name: r for r in rows}
+
+
+LEADS = (
+    b"lead_id,full_name,email\n"
+    b"LD1,Aisha Rahman,aisha@example.com\n"
+    b"LD2,Omar Haddad,omar@example.com\n"
+)
+
+
+async def test_build_records_detected_classifications(
+    ctx: dict[str, Any], session: AsyncSession
+) -> None:
+    dataset = await build(ctx, session, LEADS)
+    cols = await dataset_columns(session, dataset)
+    assert (cols["email"].classification, cols["email"].pii_type, cols["email"].reviewed) == (
+        "confidential",
+        "email",
+        False,
+    )
+    assert (cols["lead_id"].classification, cols["lead_id"].reviewed) == ("internal", True)
+    assert cols["email"].source == "detected"
+    assert cols["email"].detected_classification == "confidential"
+
+
+async def test_user_override_survives_new_version(
+    ctx: dict[str, Any], session: AsyncSession
+) -> None:
+    dataset = await build(ctx, session, LEADS)
+    cols = await dataset_columns(session, dataset)
+    cols["full_name"].classification = "internal"
+    cols["full_name"].pii_type = None
+    cols["full_name"].source = "user"
+    cols["full_name"].reviewed = True
+    await session.flush()
+
+    await build(ctx, session, LEADS + b"LD3,Sara Lee,sara@example.com\n", like=dataset)
+    cols = await dataset_columns(session, dataset)
+    assert (cols["full_name"].classification, cols["full_name"].source) == ("internal", "user")
+    assert cols["full_name"].detected_pii_type == "name"
+
+
+async def test_removed_column_is_redetected_when_it_returns(
+    ctx: dict[str, Any], session: AsyncSession
+) -> None:
+    dataset = await build(ctx, session, LEADS)
+    cols = await dataset_columns(session, dataset)
+    cols["email"].classification = "public"
+    cols["email"].source = "user"
+    await session.flush()
+
+    await build(ctx, session, b"lead_id,full_name\nLD1,Aisha Rahman\n", like=dataset)
+    assert "email" not in await dataset_columns(session, dataset)
+
+    await build(ctx, session, LEADS, like=dataset)
+    cols = await dataset_columns(session, dataset)
+    assert (cols["email"].classification, cols["email"].source) == ("confidential", "detected")

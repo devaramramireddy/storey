@@ -18,6 +18,7 @@ from openpyxl.utils.exceptions import InvalidFileException
 from storey_ingest.infer import infer_type, safe_column_names
 from storey_ingest.propose import SAMPLE_ROWS, SHOWN_SAMPLES
 from storey_ingest.schema import ColumnProposal, IngestError, TableProposal
+from storey_privacy.detect import detect_column
 
 EXCEL_EPOCH = date(1899, 12, 30)
 SERIAL_MIN, SERIAL_MAX = 20_000, 80_000  # 1954-10 to 2119-01
@@ -194,6 +195,7 @@ def _proposal(
             result.type, fmt = "date", EXCEL_SERIAL
             warnings.append("Looks like Excel serial dates: converted to dates")
             sample = [serial_to_iso(v) for v in sample]
+        detection = detect_column(original or name, values)
         proposals.append(
             ColumnProposal(
                 name=name,
@@ -203,6 +205,9 @@ def _proposal(
                 sample=sample,
                 warnings=warnings,
                 format=fmt,
+                classification=detection.level,
+                pii_type=detection.pii_type,
+                quasi_identifier=detection.quasi_identifier,
             )
         )
     return TableProposal(

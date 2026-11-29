@@ -94,3 +94,12 @@ def test_workbook_with_no_tables_rejected(tmp_path: Path) -> None:
     wb.save(path)
     with pytest.raises(IngestError, match="No tables"):
         propose_excel(path)
+
+
+def test_excel_proposal_carries_quasi_identifier() -> None:
+    tables = propose_excel(SAMPLES / "storey-sample.xlsx")
+    tx = next(t for t in tables if t.sheet == "Transactions")
+    nationality = next(c for c in tx.columns if c.name == "buyer_nationality")
+    assert nationality.quasi_identifier is True
+    leads = next(t for t in tables if t.sheet == "Leads")
+    assert next(c for c in leads.columns if c.name == "phone").pii_type == "phone"

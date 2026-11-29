@@ -2208,12 +2208,14 @@ source = { editable = "packages/ingest" }
 dependencies = [
     { name = "openpyxl" },
     { name = "polars" },
+    { name = "storey-privacy" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "openpyxl", specifier = ">=3.1" },
     { name = "polars", specifier = ">=1.20" },
+    { name = "storey-privacy", editable = "packages/privacy" },
 ]
 
 [[package]]
