@@ -3,7 +3,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, Text, func
+from sqlalchemy import BigInteger, DateTime, Enum, ForeignKey, Index, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import INET, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -39,6 +39,7 @@ class Workspace(TimestampedId, Base):
 
     name: Mapped[str] = mapped_column(String(80))
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id"))
+    max_upload_mb: Mapped[int] = mapped_column(Integer, server_default="200")
 
 
 class Membership(Base):
@@ -77,3 +78,86 @@ class AuditEvent(Base):
     ip: Mapped[str | None] = mapped_column(INET)
     user_agent: Mapped[str | None] = mapped_column(Text)
     details: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+
+
+class UploadStatus(StrEnum):
+    PENDING = "pending"
+    PROCESSING = "processing"
+    AWAITING_CONFIRMATION = "awaiting_confirmation"
+    BUILDING = "building"
+    READY = "ready"
+    FAILED = "failed"
+
+
+class Upload(TimestampedId, Base):
+    __tablename__ = "upload"
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspace.id", ondelete="CASCADE"), index=True
+    )
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id"))
+    filename: Mapped[str] = mapped_column(String(255))
+    extension: Mapped[str] = mapped_column(String(10))
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[str] = mapped_column(String(64))
+    format: Mapped[str | None] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(30), default=UploadStatus.PENDING)
+    error: Mapped[str | None] = mapped_column(Text)
+    proposal: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    confirmation: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    dataset_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("dataset.id", ondelete="SET NULL")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class Dataset(TimestampedId, Base):
+    __tablename__ = "dataset"
+    __table_args__ = (
+        Index("uq_dataset_workspace_name", "workspace_id", func.lower("name"), unique=True),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspace.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id"))
+    current_snapshot_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("snapshot.id", use_alter=True, name="fk_dataset_current_snapshot")
+    )
+    pinned_snapshot_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("snapshot.id", use_alter=True, name="fk_dataset_pinned_snapshot")
+    )
+
+
+class Snapshot(TimestampedId, Base):
+    """Immutable Parquet snapshot of a dataset (ING-2)."""
+
+    __tablename__ = "snapshot"
+
+    dataset_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("dataset.id", ondelete="CASCADE"), index=True
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspace.id", ondelete="CASCADE"), index=True
+    )
+    upload_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("upload.id", ondelete="SET NULL")
+    )
+    path: Mapped[str] = mapped_column(Text)
+    source_sha256: Mapped[str] = mapped_column(String(64))
+    row_count: Mapped[int] = mapped_column(BigInteger)
+
+
+class SnapshotColumn(Base):
+    __tablename__ = "snapshot_column"
+
+    snapshot_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("snapshot.id", ondelete="CASCADE"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(63))
+    original_name: Mapped[str] = mapped_column(String(255))
+    type: Mapped[str] = mapped_column(String(20))

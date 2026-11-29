@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from storey_api.config import get_settings
 from storey_api.context import RequestContextMiddleware
 from storey_api.errors import install_error_handlers
+from storey_api.uploads import router as uploads_router
 from storey_api.workspaces import router as workspaces_router
 
 SECURITY_HEADERS = {
@@ -37,6 +38,7 @@ def create_app() -> FastAPI:
 
     app.add_middleware(RequestContextMiddleware)
     app.include_router(workspaces_router)
+    app.include_router(uploads_router)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

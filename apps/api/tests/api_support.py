@@ -33,3 +33,13 @@ class FakeValkey:
             return None
         self.data[key] = (value, ex)
         return True
+
+
+class FakeQueue:
+    """Records enqueued jobs instead of sending them to Valkey."""
+
+    def __init__(self) -> None:
+        self.jobs: list[tuple[str, tuple[object, ...]]] = []
+
+    async def enqueue_job(self, function: str, *args: object) -> None:
+        self.jobs.append((function, args))

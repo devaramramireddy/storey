@@ -3,7 +3,7 @@
 import uuid
 from collections.abc import Awaitable, Callable
 from functools import lru_cache
-from typing import Annotated, Protocol
+from typing import Annotated, Any, Protocol
 
 import httpx
 import redis.asyncio
@@ -16,6 +16,7 @@ from storey_api.auth import AuthError, JwksCache, TokenClaims, TokenVerifier
 from storey_api.config import get_settings
 from storey_api.db import SessionDep
 from storey_api.models import Membership, Role, User
+from storey_api.storage import LocalStorage
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -97,3 +98,26 @@ def require_role(*roles: Role) -> Callable[..., Awaitable[Membership]]:
         return membership
 
     return dependency
+
+
+class Queue(Protocol):
+    async def enqueue_job(self, function: str, *args: Any) -> Any: ...
+
+
+_queue: Queue | None = None
+
+
+async def get_queue() -> Queue:
+    """Arq pool on Valkey, created on first use."""
+    global _queue
+    if _queue is None:
+        from arq import create_pool
+        from arq.connections import RedisSettings
+
+        _queue = await create_pool(RedisSettings.from_dsn(get_settings().valkey_url))
+    return _queue
+
+
+@lru_cache
+def get_storage() -> LocalStorage:
+    return LocalStorage(get_settings().data_dir)

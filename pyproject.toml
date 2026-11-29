@@ -41,7 +41,7 @@ ignore = []
 known-first-party = ["storey_api", "storey_worker", "storey_ingest"]
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/**" = ["S101", "S105", "S106", "S107"]
+"**/tests/**" = ["S101", "S105", "S106", "S107", "ASYNC240"]
 "samples/**/test_*.py" = ["S101"]
 "scripts/test_*.py" = ["S101"]
 "scripts/check_licences.py" = ["S603", "S607"]  # fixed commands (uv, pnpm) from PATH

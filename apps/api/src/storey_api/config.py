@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -14,6 +15,8 @@ class Settings(BaseSettings):
     oidc_audience: str = "storey-api"
     oidc_jwks_url: str = "http://localhost:8080/realms/storey/protocol/openid-connect/certs"
     cors_origins: list[str] = ["http://localhost:5173"]
+    # Shared by API and worker. Default: <repo>/var/data (ADR 0012).
+    data_dir: Path = Path(__file__).resolve().parents[4] / "var" / "data"
 
 
 @lru_cache
