@@ -14,8 +14,10 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: [
     {
-      command: "uv run uvicorn storey_api.main:app --port 8000",
-      cwd: "../../apps/api",
+      // API and worker together, so neither is skipped when the other is already up.
+      command:
+        'pnpm exec concurrently -k -n api,worker "cd apps/api && uv run uvicorn storey_api.main:app --port 8000" "cd apps/worker && uv run arq storey_worker.main.WorkerSettings"',
+      cwd: "../..",
       url: "http://localhost:8000/healthz",
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,

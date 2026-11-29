@@ -3,10 +3,12 @@ import { Route, Routes } from "react-router";
 
 import type { AuthClient } from "./auth";
 import Callback from "./pages/Callback";
+import ConfirmSchema from "./pages/ConfirmSchema";
 import CreateWorkspace from "./pages/CreateWorkspace";
 import Home from "./pages/Home";
 import Landing from "./pages/Landing";
 import Start from "./pages/Start";
+import UploadPage from "./pages/Upload";
 import { Loading } from "./pages/ui";
 import { SessionProvider } from "./session";
 import { useSession } from "./session-context";
@@ -44,6 +46,22 @@ export default function App({ auth, apiBaseUrl }: { auth: AuthClient; apiBaseUrl
           element={
             <SignedIn>
               <Home />
+            </SignedIn>
+          }
+        />
+        <Route
+          path="/w/:id/upload"
+          element={
+            <SignedIn>
+              <UploadPage />
+            </SignedIn>
+          }
+        />
+        <Route
+          path="/w/:id/uploads/:uploadId/confirm"
+          element={
+            <SignedIn>
+              <ConfirmSchema />
             </SignedIn>
           }
         />

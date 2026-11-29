@@ -1,42 +1,73 @@
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
 
-import { useWorkspace } from "../queries";
-import { useSession } from "../session-context";
-import { ErrorScreen, Loading, secondaryButtonClass } from "./ui";
+import { useDatasets, useWorkspace } from "../queries";
+import { canEdit, canReadData } from "../permissions";
+import { Shell } from "./Shell";
+import { buttonClass, ErrorScreen, Loading } from "./ui";
+
+const formatRows = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "row" : "rows"}`;
+const formatDate = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
 export default function Home() {
   const { id = "" } = useParams();
-  const { auth, user } = useSession();
   const workspace = useWorkspace(id);
+  const readable = workspace.data ? canReadData(workspace.data) : false;
+  const datasets = useDatasets(id, readable);
 
   if (workspace.isPending) return <Loading />;
   if (workspace.isError) return <ErrorScreen error={workspace.error} />;
+  const ws = workspace.data;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
-        <div className="flex items-baseline gap-3">
-          <span className="font-semibold">Storey</span>
-          <h1 className="text-lg font-medium">{workspace.data.name}</h1>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className="hidden text-sm text-slate-600 sm:inline">{user?.profile.email}</span>
-          <button
-            type="button"
-            className={secondaryButtonClass}
-            onClick={() => void auth.signOut()}
-          >
-            Sign out
-          </button>
-        </div>
-      </header>
-      <main className="mx-auto flex max-w-3xl flex-col items-center gap-3 px-4 py-24 text-center">
-        <h2 className="text-xl font-semibold">No dashboards yet</h2>
-        <p className="text-slate-600">
-          Upload a spreadsheet to start building your first dashboard. That arrives in the next
-          release.
-        </p>
-      </main>
-    </div>
+    <Shell workspace={ws}>
+      {readable && (
+        <section aria-labelledby="datasets-heading" className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="datasets-heading" className="text-xl font-semibold">
+              Datasets
+            </h2>
+            {canEdit(ws) && (
+              <Link to={`/w/${ws.id}/upload`} className={buttonClass}>
+                Upload data
+              </Link>
+            )}
+          </div>
+          {datasets.isPending && <p role="status">Loading datasets…</p>}
+          {datasets.isError && <p role="alert">We could not load your datasets.</p>}
+          {datasets.data?.length === 0 && (
+            <p className="rounded-lg border border-dashed border-slate-300 bg-white p-6 text-slate-600">
+              No data yet. Upload a CSV, Excel or Parquet file to get started.
+            </p>
+          )}
+          {datasets.data && datasets.data.length > 0 && (
+            <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+              {datasets.data.map((d) => (
+                <li key={d.id} className="flex flex-wrap items-baseline justify-between gap-2 p-4">
+                  <span className="font-medium">{d.name}</span>
+                  <span className="flex gap-2 text-sm text-slate-600">
+                    {d.current_snapshot ? (
+                      <>
+                        <span>{formatRows(d.current_snapshot.row_count)}</span>
+                        <span>updated {formatDate(d.current_snapshot.created_at)}</span>
+                      </>
+                    ) : (
+                      <span>Processing…</span>
+                    )}
+                    {d.pinned && <span>pinned version</span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+      <section aria-labelledby="dashboards-heading" className="flex flex-col gap-2">
+        <h2 id="dashboards-heading" className="text-xl font-semibold">
+          Dashboards
+        </h2>
+        <p className="text-slate-600">No dashboards yet</p>
+      </section>
+    </Shell>
   );
 }
