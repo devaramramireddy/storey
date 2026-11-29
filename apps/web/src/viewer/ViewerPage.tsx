@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useParams } from "react-router";
 
 import { Centered, Loading } from "../pages/ui";
@@ -10,6 +10,8 @@ type State =
   | { kind: "ready"; data: PublishedDashboardData }
   | { kind: "missing" }
   | { kind: "error"; message: string };
+
+const ChatPanel = lazy(() => import("./ChatPanel"));
 
 /**
  * Lightweight published viewer (PUB-2, PUB-4): loaded as its own chunk and
@@ -37,6 +39,7 @@ function PublicationView({
   getToken?: () => Promise<string | null>;
 }) {
   const [state, setState] = useState<State>({ kind: "loading" });
+  const [chatOpen, setChatOpen] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -81,6 +84,20 @@ function PublicationView({
   return (
     <main className="mx-auto flex max-w-screen-2xl flex-col gap-6 px-4 py-8 text-slate-900 sm:px-6">
       <PublishedDashboard data={state.data} />
+      {state.data.chat_enabled &&
+        (chatOpen ? (
+          <Suspense fallback={<p role="status">Loading chat…</p>}>
+            <ChatPanel apiBaseUrl={apiBaseUrl} slug={slug} getToken={getToken} />
+          </Suspense>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setChatOpen(true)}
+            className="self-start rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white"
+          >
+            Ask about this data
+          </button>
+        ))}
       <footer className="text-xs text-slate-500">Made with Storey</footer>
     </main>
   );

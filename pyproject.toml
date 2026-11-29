@@ -2,7 +2,7 @@
 name = "storey"
 version = "0.0.0"
 requires-python = ">=3.12"
-dependencies = ["storey-api", "storey-worker", "storey-ingest", "storey-privacy", "storey-formula", "storey-semantic", "storey-dashboard-spec"]
+dependencies = ["storey-api", "storey-worker", "storey-ingest", "storey-privacy", "storey-formula", "storey-semantic", "storey-dashboard-spec", "storey-agent"]
 
 [tool.uv.sources]
 storey-api = { workspace = true }
@@ -12,12 +12,13 @@ storey-privacy = { workspace = true }
 storey-formula = { workspace = true }
 storey-semantic = { workspace = true }
 storey-dashboard-spec = { workspace = true }
+storey-agent = { workspace = true }
 
 [tool.uv]
 package = false
 
 [tool.uv.workspace]
-members = ["apps/api", "apps/worker", "packages/ingest", "packages/privacy", "packages/formula", "packages/semantic", "packages/dashboard-spec"]
+members = ["apps/api", "apps/worker", "packages/ingest", "packages/privacy", "packages/formula", "packages/semantic", "packages/dashboard-spec", "packages/agent"]
 
 [dependency-groups]
 dev = [
@@ -59,7 +60,7 @@ known-first-party = ["storey_api", "storey_worker", "storey_ingest", "storey_pri
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
-mypy_path = ["apps/api/src", "apps/worker/src", "packages/ingest/src", "packages/privacy/src", "packages/formula/src", "packages/semantic/src", "packages/dashboard-spec/src", "apps/api/tests", "scripts", "samples/real-estate", "packages/ingest/tests"]
+mypy_path = ["apps/api/src", "apps/worker/src", "packages/ingest/src", "packages/privacy/src", "packages/formula/src", "packages/semantic/src", "packages/dashboard-spec/src", "packages/agent/src", "apps/api/tests", "scripts", "samples/real-estate", "packages/ingest/tests"]
 explicit_package_bases = true
 
 [tool.pytest.ini_options]
@@ -69,4 +70,4 @@ asyncio_default_test_loop_scope = "session"
 addopts = "--import-mode=importlib -m 'not slow'"
 markers = ["slow: performance tests, run with `pytest -m slow`"]
 pythonpath = ["apps/api/tests", "samples/real-estate", "scripts", "packages/ingest/tests"]
-testpaths = ["apps/api/tests", "apps/worker/tests", "packages/ingest/tests", "packages/privacy/tests", "packages/formula/tests", "packages/semantic/tests", "packages/dashboard-spec/tests", "samples/real-estate", "scripts"]
+testpaths = ["apps/api/tests", "apps/worker/tests", "packages/ingest/tests", "packages/privacy/tests", "packages/formula/tests", "packages/semantic/tests", "packages/dashboard-spec/tests", "packages/agent/tests", "tests/adversarial", "samples/real-estate", "scripts"]

@@ -292,6 +292,8 @@ class Publication(TimestampedId, Base):
     visibility: Mapped[str] = mapped_column(String(10))  # private | invited | public
     status: Mapped[str] = mapped_column(String(12))  # building | live | failed | unpublished
     k_threshold: Mapped[int] = mapped_column(Integer, default=5)
+    chat_enabled: Mapped[bool] = mapped_column(default=True)
+    monthly_token_budget: Mapped[int] = mapped_column(Integer, default=100_000)
     spec: Mapped[dict[str, Any]] = mapped_column(JSONB)
     extract_path: Mapped[str | None] = mapped_column(Text)
     # The publish whose build may go live; older builds and unpublish clear it.

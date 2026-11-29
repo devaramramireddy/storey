@@ -18,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from storey_api.auth import TokenClaims
 from storey_api.db import SessionDep
 from storey_api.deps import Valkey, current_claims, get_valkey, upsert_user
-from storey_api.models import Membership, Publication, PublicationGrant
+from storey_api.models import Membership, Publication, PublicationGrant, User
 
 router = APIRouter(tags=["viewer"])
 
@@ -45,7 +45,7 @@ DISPLAY_KEYS = {
     "time_field",
     "field",
 }
-_CACHE: "OrderedDict[tuple[str, str], tuple[bytes, str]]" = OrderedDict()
+_CACHE: "OrderedDict[tuple[str, str, bool], tuple[bytes, str]]" = OrderedDict()
 _CACHE_SIZE = 32
 
 
@@ -79,21 +79,19 @@ def viewer_payload(pub: Publication, extract: dict[str, Any]) -> dict[str, Any]:
         "published_at": extract.get("published_at"),
         "k": extract.get("k"),
         "suppressed": bool(extract.get("suppressed")),  # whether, not how many
+        "chat_enabled": pub.chat_enabled and bool(extract.get("chat", {}).get("sources")),
     }
 
 
 async def _body(pub: Publication) -> tuple[bytes, str]:
-    key = (str(pub.id), pub.extract_sha256 or "")
+    # Chat can be toggled without rebuilding the immutable extract, so it is
+    # part of the representation identity as well as the extract checksum.
+    key = (str(pub.id), pub.extract_sha256 or "", pub.chat_enabled)
     if key in _CACHE:
         _CACHE.move_to_end(key)
         return _CACHE[key]
-    if not pub.extract_path:
-        raise _not_found()
-    try:
-        raw = await run_in_threadpool(Path(pub.extract_path).read_bytes)
-    except FileNotFoundError:
-        raise _not_found() from None
-    body = json.dumps(viewer_payload(pub, json.loads(raw)), separators=(",", ":")).encode()
+    extract = await load_extract(pub)
+    body = json.dumps(viewer_payload(pub, extract), separators=(",", ":")).encode()
     etag = f'"{hashlib.sha256(body).hexdigest()[:32]}"'
     _CACHE[key] = (body, etag)
     while len(_CACHE) > _CACHE_SIZE:
@@ -101,13 +99,47 @@ async def _body(pub: Publication) -> tuple[bytes, str]:
     return body, etag
 
 
-async def _live(session: SessionDep, slug: str) -> Publication:
+async def load_extract(pub: Publication) -> dict[str, Any]:
+    if not pub.extract_path:
+        raise _not_found()
+    try:
+        raw = await run_in_threadpool(Path(pub.extract_path).read_bytes)
+        extract = json.loads(raw)
+    except (FileNotFoundError, json.JSONDecodeError):
+        raise _not_found() from None
+    if not isinstance(extract, dict):
+        raise _not_found()
+    return extract
+
+
+async def live_publication(session: SessionDep, slug: str) -> Publication:
     if len(slug) > 64:
         raise _not_found()
     pub = await session.scalar(select(Publication).where(Publication.slug == slug))
     if pub is None or pub.status != "live":
         raise _not_found()
     return pub
+
+
+async def authorize_viewer(
+    session: SessionDep, pub: Publication, claims: TokenClaims
+) -> tuple[bool, User]:
+    user = await upsert_user(session, claims)
+    allowed = (
+        pub.visibility == "public"
+        or await session.get(Membership, (user.id, pub.workspace_id)) is not None
+    )
+    if not allowed and pub.visibility == "invited" and claims.email and claims.email_verified:
+        allowed = (
+            await session.scalar(
+                select(PublicationGrant.email).where(
+                    PublicationGrant.publication_id == pub.id,
+                    PublicationGrant.email == claims.email.lower(),
+                )
+            )
+            is not None
+        )
+    return allowed, user
 
 
 async def _respond(pub: Publication, request: Request, cache: str) -> Response:
@@ -137,7 +169,7 @@ async def public_dashboard(
     slug: str, request: Request, session: SessionDep, valkey: Annotated[Valkey, Depends(get_valkey)]
 ) -> Response:
     await _rate_limit(valkey, request)
-    pub = await _live(session, slug)
+    pub = await live_publication(session, slug)
     if pub.visibility != "public":
         raise _not_found()
     return await _respond(pub, request, "public, max-age=60")
@@ -150,22 +182,8 @@ async def viewer_dashboard(
     session: SessionDep,
     claims: Annotated[TokenClaims, Depends(current_claims)],
 ) -> Response:
-    pub = await _live(session, slug)
-    user = await upsert_user(session, claims)
-    allowed = (
-        pub.visibility == "public"
-        or await session.get(Membership, (user.id, pub.workspace_id)) is not None
-    )
-    if not allowed and pub.visibility == "invited" and claims.email and claims.email_verified:
-        allowed = (
-            await session.scalar(
-                select(PublicationGrant.email).where(
-                    PublicationGrant.publication_id == pub.id,
-                    PublicationGrant.email == claims.email.lower(),
-                )
-            )
-            is not None
-        )
+    pub = await live_publication(session, slug)
+    allowed, _ = await authorize_viewer(session, pub, claims)
     if not allowed:
         raise _not_found()
     return await _respond(pub, request, "private, no-store")

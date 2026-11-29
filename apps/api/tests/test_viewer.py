@@ -55,6 +55,19 @@ EXTRACT = {
         }
     },
     "suppressed": 1,
+    "chat": {
+        "sources": [
+            {
+                "id": "b1",
+                "page_id": "p1",
+                "label": "By type",
+                "measures": ["Deals"],
+                "dimensions": ["unit_type"],
+                "filter_keys": ["all"],
+                "filter_labels": {"all": "All"},
+            }
+        ]
+    },
 }
 
 
@@ -103,10 +116,28 @@ async def test_public_live_is_cacheable_and_supports_etags(
     body = r.json()
     assert body["title"] == "Sales"
     assert body["suppressed"] is True and body["k"] == 5
+    assert body["chat_enabled"] is True
     assert body["pages"][0]["results"]["all"]["b1"]["rows"] == [["Villa", 6]]
     assert body["pages"][0]["filters"]["f1"] == [{"key": "all", "label": "All"}]
     again = await client.get(f"/public/p/{pub.slug}", headers={"If-None-Match": r.headers["etag"]})
     assert again.status_code == 304
+
+
+async def test_chat_setting_invalidates_cached_viewer_payload(
+    client: httpx.AsyncClient, session: AsyncSession, tmp_path: Path
+) -> None:
+    pub = await make_publication(client, session, tmp_path)
+    url = f"/public/p/{pub.slug}"
+    first = await client.get(url)
+    assert first.json()["chat_enabled"] is True
+
+    pub.chat_enabled = False
+    await session.flush()
+
+    changed = await client.get(url, headers={"If-None-Match": first.headers["etag"]})
+    assert changed.status_code == 200
+    assert changed.json()["chat_enabled"] is False
+    assert changed.headers["etag"] != first.headers["etag"]
 
 
 async def test_payload_has_no_dataset_ids_or_field_definitions(

@@ -1,6 +1,6 @@
 # Storey Threat Model
 
-Version 1 (M0), 29 Nov 2026. Review at the end of every milestone (PROJECT_PLAN §12).
+Version 1.1 (M2 in progress), 29 Nov 2026. Review at the end of every milestone (PROJECT_PLAN §12).
 
 Method: STRIDE per component, plus the OWASP Top 10 for LLM Applications (2025). Status values: **Done** (implemented and tested), **M0/M1/M2/M3** (planned in that milestone), **Later**.
 
@@ -60,7 +60,7 @@ Method: STRIDE per component, plus the OWASP Top 10 for LLM Applications (2025).
 | Publication | **S/I** Someone opens an invited link with another person's address | Grants match only when the IdP says the email is verified; members always allowed; other viewers get 404 | M1 done; production realm must enable email verification |
 | Web viewer | **I** Third-party requests reveal viewers' IPs | Fonts self-hosted (ADR 0011); no external scripts or analytics | M1 done |
 | Agent / LiteLLM | **I** Confidential data sent to retaining provider | Classification routing in API (LLM-4) | M2 |
-| Agent / LiteLLM | **D** Token-budget exhaustion | Per-dashboard monthly budget, per-IP/session limits | M2 (CHT-6) |
+| Agent / LiteLLM | **D** Token-budget exhaustion | Per-dashboard monthly budget with atomic reservation, per-IP/session limits | M2 public/invited done; builder pending |
 | Keycloak | **S** Credential stuffing | Brute-force detection, password policy; MFA option | M0 (dev defaults); production policy before hosting |
 | Secrets | **I** Secrets committed | gitleaks in pre-commit and CI; `.env.example` placeholders only | M0 |
 | Supply chain | **T** Malicious dependency | Lockfiles, pip-audit, pnpm audit, actions pinned to SHAs, licence review | M0 |
@@ -69,16 +69,16 @@ Method: STRIDE per component, plus the OWASP Top 10 for LLM Applications (2025).
 
 | Risk | Control in Storey | Status |
 |---|---|---|
-| LLM01 Prompt injection | Cell data delimited and marked untrusted; fixed tool set; tool arguments validated; no tool can change state; adversarial suite in CI | M2 |
-| LLM02 Sensitive information disclosure | LLM sees schema and aggregates only by default; public chat limited to extract; small-group suppression; redacted logs | M2 |
+| LLM01 Prompt injection | Deterministic pre-check; tool data delimited and marked untrusted; fixed validated read-only tools; 20-prompt adversarial suite | M2 public/invited done; builder pending |
+| LLM02 Sensitive information disclosure | Public chat reads only suppressed frozen widget series; output PII guard; audit stores hashes and provenance | M2 public/invited done; Presidio and builder pending |
 | LLM03 Supply chain | Pinned LiteLLM image, MIT core only; models chosen per workspace | M0 (pinning) |
 | LLM04 Data and model poisoning | No training on customer data; verified examples only from Steward-approved answers | M3 |
-| LLM05 Improper output handling | Model output rendered as text/markdown with sanitisation; chart specs validated against schema; never executed | M2 |
-| LLM06 Excessive agency | Five read-only tools; step limit; no write access to semantic model from chat | M2 |
+| LLM05 Improper output handling | Model output rendered as React text; chart data stays declarative; never executed | M2 public/invited done |
+| LLM06 Excessive agency | Five read-only tools; validated arguments; turn and tool-call limits; no write access | M2 public/invited done |
 | LLM07 System prompt leakage | No secrets in prompts; prompts versioned and assumed public | M2 |
 | LLM08 Vector and embedding weaknesses | Verified-example retrieval scoped per workspace and per publication | M3 |
 | LLM09 Misinformation | Provenance on every answer, Verified/Exploratory badge, refusal of unsupported causal claims | M2, M3 |
-| LLM10 Unbounded consumption | Rate limits, token budgets, max tokens per call, timeouts | M2 |
+| LLM10 Unbounded consumption | IP/session rate limits, atomic monthly token reservation, max tokens and timeouts | M2 public/invited done |
 
 ## 5. Residual risks (after M1)
 

@@ -20,6 +20,7 @@ dependencies = [
   "storey-semantic",
   "storey-formula",
   "storey-dashboard-spec",
+  "storey-agent",
 ]
 
 [build-system]
@@ -35,3 +36,4 @@ storey-privacy = { workspace = true }
 storey-semantic = { workspace = true }
 storey-formula = { workspace = true }
 storey-dashboard-spec = { workspace = true }
+storey-agent = { workspace = true }

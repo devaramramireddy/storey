@@ -343,6 +343,14 @@ There are no dates. Each milestone ends with its exit criteria met and a short d
 
 **Exit:** public chat answers 20 scripted questions about the sample dashboard correctly, refuses the 20 adversarial prompts, and never returns data outside the extract.
 
+**M2 status (2026-11-29, in progress):** the public and invited vertical slice is built. It includes
+the bounded five-tool agent loop, deterministic pre-model refusals, LiteLLM with the local Ollama
+route, frozen-widget-series tools (ADR 0017), output PII blocking, provenance, audit hashes, public
+IP/session limits, atomic monthly token budgets, owner controls and the viewer panel. The 20-prompt
+adversarial suite runs in pytest. Remaining before the M2 exit: builder chat, provider/BYO-key
+settings with classification routing, verified Presidio-based free-text filtering, and the 20-question
+model-backed golden exit suite.
+
 ### M3: Verified questions and trust
 
 - Verify, mark incorrect and needs-work flows, with plain-English logic

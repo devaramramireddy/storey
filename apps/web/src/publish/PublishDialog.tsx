@@ -32,12 +32,14 @@ export function PublishDialog({
   dashboardId,
   onClose,
   beforePublish,
+  canManageChat = false,
 }: {
   ws: string;
   dashboardId: string;
   onClose: () => void;
   /** Save pending edits first, so viewers get what the editor shows. */
   beforePublish?: () => Promise<void>;
+  canManageChat?: boolean;
 }) {
   const { api } = useSession();
   const titleId = useId();
@@ -51,6 +53,8 @@ export function PublishDialog({
   const [error, setError] = useState<string | null>(null);
   const [publication, setPublication] = useState<PublicationInfo | null>(null);
   const [confirmUnpublish, setConfirmUnpublish] = useState(false);
+  const [chatEnabled, setChatEnabled] = useState(true);
+  const [tokenBudget, setTokenBudget] = useState(100_000);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -70,6 +74,8 @@ export function PublishDialog({
         setVisibility(p.visibility);
         setK(p.k);
         setEmailText((p.emails ?? []).join("\n"));
+        setChatEnabled(p.chat_enabled ?? true);
+        setTokenBudget(p.monthly_token_budget ?? 100_000);
       })
       .catch(() => {});
     return () => {
@@ -151,6 +157,22 @@ export function PublishDialog({
       resetCheck();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn't unpublish");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveChatSettings() {
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await api.setPublicationChat(ws, dashboardId, {
+        enabled: chatEnabled,
+        monthly_token_budget: tokenBudget,
+      });
+      setPublication(updated);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Couldn't save chat settings");
     } finally {
       setBusy(false);
     }
@@ -349,6 +371,40 @@ export function PublishDialog({
                 </button>
               )}
             </div>
+            {canManageChat && publication.status === "live" && (
+              <fieldset className="mt-2 flex flex-col gap-2 border-t border-slate-200 pt-3">
+                <legend className="font-medium">Dashboard chat</legend>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={chatEnabled}
+                    onChange={(event) => setChatEnabled(event.target.checked)}
+                  />
+                  Let viewers ask questions about the published data
+                </label>
+                <label className="flex flex-col gap-1 text-sm">
+                  Monthly token budget
+                  <input
+                    type="number"
+                    min={0}
+                    max={100_000_000}
+                    value={tokenBudget}
+                    onChange={(event) =>
+                      setTokenBudget(Math.max(0, Number(event.target.value) || 0))
+                    }
+                    className="w-40 rounded border border-slate-300 px-2 py-1"
+                  />
+                </label>
+                <button
+                  type="button"
+                  className={secondaryButtonClass}
+                  onClick={saveChatSettings}
+                  disabled={busy}
+                >
+                  Save chat settings
+                </button>
+              </fieldset>
+            )}
           </div>
         )}
 

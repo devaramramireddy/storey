@@ -3,6 +3,7 @@ from collections.abc import Awaitable, Callable
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
+from storey_api.chat import router as chat_router
 from storey_api.config import get_settings
 from storey_api.context import RequestContextMiddleware
 from storey_api.dashboards import router as dashboards_router
@@ -49,6 +50,7 @@ def create_app() -> FastAPI:
     app.include_router(dashboards_router)
     app.include_router(publishing_router)
     app.include_router(viewer_router)
+    app.include_router(chat_router)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

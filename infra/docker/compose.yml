@@ -93,11 +93,15 @@ services:
       STOREY_VALKEY_URL: redis://valkey:6379/0
       STOREY_OIDC_ISSUER: http://localhost:8080/realms/storey
       STOREY_OIDC_JWKS_URL: http://keycloak:8080/realms/storey/protocol/openid-connect/certs
+      STOREY_LITELLM_URL: http://litellm:4000/v1
+      STOREY_LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?set in .env}
+      STOREY_CHAT_MODEL: local-small
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       postgres: { condition: service_healthy }
       valkey: { condition: service_healthy }
       keycloak: { condition: service_healthy }
+      litellm: { condition: service_healthy }
     mem_limit: 512m
 
   worker:

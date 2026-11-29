@@ -48,6 +48,15 @@ class FakeValkey:
         self.data[key] = (str(value), self.data.get(key, ("", None))[1])
         return value
 
+    async def incrby(self, key: str, amount: int) -> int:
+        value = int(self.data.get(key, ("0", None))[0]) + amount
+        self.data[key] = (str(value), self.data.get(key, ("", None))[1])
+        return value
+
+    async def get(self, key: str) -> str | None:
+        value = self.data.get(key)
+        return value[0] if value else None
+
     async def expire(self, key: str, seconds: int) -> bool:
         if key not in self.data:
             return False

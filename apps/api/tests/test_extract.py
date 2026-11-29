@@ -117,6 +117,20 @@ def test_row_count_column_never_leaks(model: sm.SemanticModel) -> None:
     assert "__rows" not in str(extract)
 
 
+def test_chat_catalogue_references_only_frozen_widget_series(model: sm.SemanticModel) -> None:
+    extract = build_extract(spec([BAR, KPI, DROPDOWN]), model, k=5)
+    sources = {source["id"]: source for source in extract["chat"]["sources"]}
+    assert sources["b1"]["label"] == "Bar"
+    assert sources["b1"]["measures"] == ["Deals"]
+    assert sources["b1"]["dimensions"] == ["unit_type"]
+    assert sources["b1"]["filter_keys"] == ["all", "f1=v0"]
+    assert sources["b1"]["filter_labels"] == {"all": "All", "f1=v0": "Townhouse"}
+    assert sources["k1"]["measures"] == ["Total"]
+    text = str(extract["chat"])
+    assert DS not in text
+    assert "SUM(" not in text and "COUNT(" not in text
+
+
 def test_too_many_combinations_fail_clearly(
     model: sm.SemanticModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:

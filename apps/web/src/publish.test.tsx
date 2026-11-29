@@ -16,7 +16,12 @@ const SLUG = "AbCdEfGhIjKlMnOpQrStUv";
 
 function editorRoutes(check: () => object) {
   const spec = emptyDashboard("Sales");
-  const published: { body?: Record<string, unknown>; status: string } = { status: "none" };
+  const published: {
+    body?: Record<string, unknown>;
+    status: string;
+    chatEnabled: boolean;
+    tokenBudget: number;
+  } = { status: "none", chatEnabled: true, tokenBudget: 100_000 };
   server.use(
     http.get(`${API}/workspaces/${WS}`, () =>
       HttpResponse.json({ id: WS, name: "Acme", role: "owner" }),
@@ -60,8 +65,27 @@ function editorRoutes(check: () => object) {
             url: `/p/${SLUG}`,
             k: 5,
             emails: [],
+            chat_enabled: published.chatEnabled,
+            monthly_token_budget: published.tokenBudget,
           }),
     ),
+    http.patch(`${API}/workspaces/${WS}/dashboards/${DB}/publication/chat`, async ({ request }) => {
+      const body = (await request.json()) as {
+        enabled: boolean;
+        monthly_token_budget: number;
+      };
+      published.chatEnabled = body.enabled;
+      published.tokenBudget = body.monthly_token_budget;
+      return HttpResponse.json({
+        slug: SLUG,
+        status: published.status,
+        visibility: "public",
+        url: `/p/${SLUG}`,
+        k: 5,
+        chat_enabled: published.chatEnabled,
+        monthly_token_budget: published.tokenBudget,
+      });
+    }),
     http.delete(`${API}/workspaces/${WS}/dashboards/${DB}/publication`, () => {
       published.status = "none";
       return new HttpResponse(null, { status: 204 });
@@ -169,10 +193,35 @@ test("after publishing there is a copyable link and it can be unpublished", asyn
   expect(within(dialog).queryByLabelText("Link")).not.toBeInTheDocument();
 }, 10_000);
 
+test("an owner can disable viewer chat and set its monthly budget", async () => {
+  const published = editorRoutes(() => CLEAN);
+  const dialog = await openDialog();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Check privacy" }));
+  await waitFor(() =>
+    expect(within(dialog).getByRole("button", { name: "Publish now" })).toBeEnabled(),
+  );
+  await userEvent.click(within(dialog).getByRole("button", { name: "Publish now" }));
+  expect(await within(dialog).findByText("Live", {}, { timeout: 4000 })).toBeInTheDocument();
+  await userEvent.click(
+    within(dialog).getByRole("checkbox", {
+      name: "Let viewers ask questions about the published data",
+    }),
+  );
+  const budget = within(dialog).getByLabelText("Monthly token budget");
+  await userEvent.clear(budget);
+  await userEvent.type(budget, "25000");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save chat settings" }));
+  await waitFor(() => {
+    expect(published.chatEnabled).toBe(false);
+    expect(published.tokenBudget).toBe(25_000);
+  });
+});
+
 // --- viewer --------------------------------------------------------------------
 
 const PAYLOAD = {
   title: "Dubai sales",
+  chat_enabled: true,
   theme: { palette: "storey", mode: "light", font: "inter" },
   published_at: "2026-11-29T10:00:00Z",
   suppressed: true,
@@ -237,6 +286,44 @@ test("the public viewer shows precomputed results and switches them with filters
   expect(await screen.findByText("Hidden for privacy")).toBeInTheDocument();
   expect(screen.queryByRole("cell", { name: "Townhouse" })).not.toBeInTheDocument();
   await expectNoA11yViolations(container);
+});
+
+test("public chat shows exploratory provenance from the published data", async () => {
+  let requestBody: Record<string, unknown> = {};
+  server.use(
+    http.get(`${API}/public/p/${SLUG}`, () => HttpResponse.json(PAYLOAD)),
+    http.post(`${API}/public/p/${SLUG}/chat`, async ({ request }) => {
+      requestBody = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json({
+        answer: "There are 13 deals.",
+        status: "exploratory",
+        refusal_code: null,
+        provenance: [
+          {
+            source_id: "t1",
+            label: "By type",
+            measures: ["Deals"],
+            dimensions: ["unit_type"],
+            filters: [],
+            time_range: null,
+          },
+        ],
+      });
+    }),
+  );
+  renderApp(`/p/${SLUG}`, new FakeAuth(null));
+  await userEvent.click(await screen.findByRole("button", { name: "Ask about this data" }));
+  const question = await screen.findByLabelText("Question about this dashboard");
+  await userEvent.type(question, "How many deals are there?");
+  await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+  expect(await screen.findByText("There are 13 deals.")).toBeInTheDocument();
+  expect(screen.getByText("Exploratory")).toBeInTheDocument();
+  await userEvent.click(screen.getByText("Data sources"));
+  expect(
+    within(screen.getByRole("list", { name: "Conversation" })).getByText("By type"),
+  ).toBeInTheDocument();
+  expect(requestBody.question).toBe("How many deals are there?");
+  expect(requestBody.session_id).toMatch(/^[0-9a-f-]{36}$/);
 });
 
 test("a missing dashboard says it isn't available", async () => {

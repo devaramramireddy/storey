@@ -27,6 +27,7 @@ from storey_semantic.compiler import resolve_field
 
 router = APIRouter()
 Editors = Annotated[Membership, Depends(require_role(Role.OWNER, Role.EDITOR))]
+Owners = Annotated[Membership, Depends(require_role(Role.OWNER))]
 Visibility = Literal["private", "invited", "public"]
 
 
@@ -228,6 +229,8 @@ def _publication_out(pub: Publication, emails: list[str] | None = None) -> dict[
         "error": pub.error,
         "suppressed_rows": pub.suppressed_rows,
         "published_at": pub.published_at,
+        "chat_enabled": pub.chat_enabled,
+        "monthly_token_budget": pub.monthly_token_budget,
         **({"emails": emails} if emails is not None else {}),
     }
 
@@ -335,6 +338,37 @@ async def get_publication(
         )
     )
     return _publication_out(pub, emails)
+
+
+class ChatSettingsBody(BaseModel):
+    enabled: bool
+    monthly_token_budget: int = Field(ge=0, le=100_000_000)
+
+
+@router.patch("/workspaces/{workspace_id}/dashboards/{dashboard_id}/publication/chat")
+async def set_chat_settings(
+    dashboard_id: uuid.UUID,
+    body: ChatSettingsBody,
+    membership: Owners,
+    user: Annotated[User, Depends(current_user)],
+    session: SessionDep,
+) -> dict[str, Any]:
+    pub = await _publication(session, membership.workspace_id, dashboard_id)
+    if pub is None:
+        raise HTTPException(404, "Not published")
+    pub.chat_enabled = body.enabled
+    pub.monthly_token_budget = body.monthly_token_budget
+    await audit.record(
+        session,
+        "publication.chat_settings",
+        actor=user,
+        workspace_id=membership.workspace_id,
+        target_type="publication",
+        target_id=str(pub.id),
+        metadata={"enabled": body.enabled, "monthly_token_budget": body.monthly_token_budget},
+    )
+    await session.flush()
+    return _publication_out(pub)
 
 
 @router.delete("/workspaces/{workspace_id}/dashboards/{dashboard_id}/publication", status_code=204)

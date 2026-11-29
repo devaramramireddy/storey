@@ -19,6 +19,14 @@ make dev       # starts Postgres, Valkey, Keycloak, LiteLLM in Docker, migrates,
 
 Then open http://localhost:5173, choose **Create an account**, and create your first workspace.
 
+Published dashboard chat uses the local model configured through LiteLLM. For local development,
+start Ollama and install the configured model once:
+
+```bash
+ollama serve
+ollama pull llama3.2:3b
+```
+
 | Service | URL |
 |---|---|
 | Web app | http://localhost:5173 |
@@ -64,6 +72,10 @@ In the editor choose **Publish**:
 - **Check privacy** blocks restricted, personal or unreviewed columns that would be shown, and asks you to confirm tables that list individual rows.
 
 Publishing precomputes every chart for every filter choice (ADR 0016), so viewers never query your data. Public links are `/p/<slug>`; invited and private links are `/v/<slug>` and need sign-in. **Unpublish** removes the published data at once.
+
+Owners can enable dashboard chat and set its monthly token budget from the publish dialog. Published
+chat can use only the aggregate widget series frozen into that publication. It cannot open source
+files, create new groupings or query fields that are absent from the published dashboard (ADR 0017).
 
 ## Layout
 

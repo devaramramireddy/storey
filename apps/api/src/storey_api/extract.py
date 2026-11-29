@@ -151,12 +151,43 @@ def _formats(widgets: list[dict[str, Any]], model: sm.SemanticModel) -> dict[str
     return out
 
 
+def _chat_source(
+    page: dict[str, Any], widget: dict[str, Any], choices: dict[str, list[Choice]]
+) -> dict[str, Any]:
+    kind = widget["type"]
+    measures = [widget["measure"]] if kind == "kpi" else list(widget.get("measures", []))
+    dimensions = {
+        "kpi": [widget.get("time_field")],
+        "bar": [widget.get("dimension")],
+        "line": [widget.get("time_field")],
+        "table": list(widget.get("dimensions", [])),
+    }.get(kind, [])
+    filter_labels: dict[str, str] = {"all": "All"}
+    options = [[(fid, choice) for choice in values] for fid, values in choices.items()]
+    filter_keys: list[str] = []
+    for combo in itertools.product(*options) if options else [()]:
+        key = combination_key({fid: choice.key for fid, choice in combo})
+        filter_keys.append(key)
+        if combo:
+            filter_labels[key] = ", ".join(choice.label for _, choice in combo)
+    return {
+        "id": widget["id"],
+        "page_id": page["id"],
+        "label": widget.get("title") or kind.title(),
+        "measures": [name for name in measures if name],
+        "dimensions": [name for name in dimensions if name],
+        "filter_keys": filter_keys,
+        "filter_labels": filter_labels,
+    }
+
+
 def build_extract(spec: dict[str, Any], model: sm.SemanticModel, k: int) -> dict[str, Any]:
     if k < 5:
         raise PublishError("k must be at least 5")
     executor = executor_for(model)
     pages: dict[str, Any] = {}
     suppressed = 0
+    chat_sources: list[dict[str, Any]] = []
     total = 0
     plans: list[tuple[dict[str, Any], dict[str, list[Choice]]]] = []
     for page in spec["pages"]:
@@ -186,6 +217,7 @@ def build_extract(spec: dict[str, Any], model: sm.SemanticModel, k: int) -> dict
         plans.append((page, choices))
     for page, choices in plans:
         widgets = [w for w in page["widgets"] if w["type"] not in ("text", "filter")]
+        chat_sources.extend(_chat_source(page, widget, choices) for widget in widgets)
         results: dict[str, Any] = {}
         options = [[(fid, c) for c in cs] for fid, cs in choices.items()]
         for combo in itertools.product(*options) if options else [()]:
@@ -203,7 +235,13 @@ def build_extract(spec: dict[str, Any], model: sm.SemanticModel, k: int) -> dict
             },
             "results": results,
         }
-    extract = {"version": 1, "k": k, "pages": pages, "suppressed": suppressed}
+    extract = {
+        "version": 1,
+        "k": k,
+        "pages": pages,
+        "chat": {"sources": chat_sources},
+        "suppressed": suppressed,
+    }
     if len(json.dumps(extract)) > MAX_BYTES:
         raise PublishError(
             "This dashboard's published data would be too large. Show fewer rows or filters."

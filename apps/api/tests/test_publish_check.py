@@ -422,6 +422,41 @@ async def test_unpublish_removes_the_extract(
     assert not extract.exists()
 
 
+async def test_only_owner_can_configure_publication_chat(
+    client: httpx.AsyncClient, setup: dict[str, Any], session: AsyncSession
+) -> None:
+    await save_widgets(client, setup, [source_bar(setup["ds"])])
+    await publish(client, setup, {"visibility": "public", "k": 5})
+    url = f"/workspaces/{setup['ws']}/dashboards/{setup['d']['id']}/publication/chat"
+    changed = await client.patch(
+        url,
+        json={"enabled": False, "monthly_token_budget": 25_000},
+        headers=auth(),
+    )
+    assert changed.status_code == 200
+    assert changed.json()["chat_enabled"] is False
+    assert changed.json()["monthly_token_budget"] == 25_000
+    pub = (await session.scalars(select(Publication))).one()
+    assert pub.chat_enabled is False and pub.monthly_token_budget == 25_000
+    event = (
+        await session.scalars(
+            select(AuditEvent).where(AuditEvent.action == "publication.chat_settings")
+        )
+    ).one()
+    assert event.details == {"enabled": False, "monthly_token_budget": 25_000}
+
+    await client.get("/me", headers=auth("token-bob"))
+    bob = (await session.scalars(select(User).where(User.oidc_sub == "bob"))).one()
+    session.add(Membership(user_id=bob.id, workspace_id=setup["ws"], role=Role.EDITOR))
+    await session.flush()
+    denied = await client.patch(
+        url,
+        json={"enabled": True, "monthly_token_budget": 50_000},
+        headers=auth("token-bob"),
+    )
+    assert denied.status_code == 403
+
+
 async def test_check_reports_how_many_filter_combinations_will_be_precomputed(
     client: httpx.AsyncClient, setup: dict[str, Any]
 ) -> None:

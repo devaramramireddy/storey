@@ -20,6 +20,7 @@ export interface PublishedDashboardData {
   published_at?: string | null;
   k?: number;
   suppressed?: boolean;
+  chat_enabled?: boolean;
 }
 
 /** Same as storey_api.extract.combination_key: sorted, "All" choices omitted. */

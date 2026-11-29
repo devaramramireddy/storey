@@ -20,6 +20,7 @@ Significant or hard-to-reverse decisions. One file per decision, numbered, never
 | [0014](0014-pii-detection-rules.md) | Rule-based PII detection for tabular columns | Accepted |
 | [0015](0015-classification-invariants.md) | Classification rules that publishing relies on | Accepted |
 | [0016](0016-published-extracts.md) | Published extracts are precomputed widget results per filter choice | Accepted |
+| [0017](0017-published-chat-uses-frozen-widget-series.md) | Published chat uses frozen widget series | Accepted |
 
 ## Template
 

@@ -164,7 +164,15 @@ function Versions({
   );
 }
 
-function Editor({ record: initial, ws }: { record: DashboardRecord; ws: string }) {
+function Editor({
+  record: initial,
+  ws,
+  canManageChat,
+}: {
+  record: DashboardRecord;
+  ws: string;
+  canManageChat: boolean;
+}) {
   const { api } = useSession();
   const navigate = useNavigate();
   const model = useModel(ws);
@@ -414,6 +422,7 @@ function Editor({ record: initial, ws }: { record: DashboardRecord; ws: string }
             ws={ws}
             dashboardId={initial.id}
             beforePublish={flush}
+            canManageChat={canManageChat}
             onClose={() => setPublishing(false)}
           />
         )}
@@ -575,7 +584,7 @@ export default function DashboardEditor() {
   return (
     <Shell workspace={workspace.data} wide>
       <h2 className="text-xl font-semibold">{rec.name}</h2>
-      <Editor record={rec} ws={id} />
+      <Editor record={rec} ws={id} canManageChat={workspace.data.role === "owner"} />
     </Shell>
   );
 }

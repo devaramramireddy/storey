@@ -300,6 +300,11 @@ export interface Api {
   checkPublish(ws: string, id: string, body: PublishSettings): Promise<PublishCheck>;
   publish(ws: string, id: string, body: PublishBody): Promise<PublicationInfo>;
   getPublication(ws: string, id: string): Promise<PublicationInfo | null>;
+  setPublicationChat(
+    ws: string,
+    id: string,
+    body: { enabled: boolean; monthly_token_budget: number },
+  ): Promise<PublicationInfo>;
   unpublish(ws: string, id: string): Promise<void>;
 }
 
@@ -338,6 +343,8 @@ export interface PublicationInfo {
   url: string;
   error?: string | null;
   emails?: string[];
+  chat_enabled?: boolean;
+  monthly_token_budget?: number;
 }
 
 const wsPath = (ws: string) => `/workspaces/${encodeURIComponent(ws)}`;
@@ -451,6 +458,11 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
         throw err;
       }
     },
+    setPublicationChat: (ws, id, body) =>
+      request<PublicationInfo>(`${dashPath(ws, id)}/publication/chat`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }),
     unpublish: async (ws, id) => {
       await request(`${dashPath(ws, id)}/publication`, { method: "DELETE" });
     },
