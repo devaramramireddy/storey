@@ -84,7 +84,9 @@ const BLOCKED = {
 
 async function openDialog() {
   renderApp(`/w/${WS}/dashboards/${DB}/edit`, new FakeAuth(ALICE));
-  await userEvent.click(await screen.findByRole("button", { name: "Publish" }));
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Publish" }, { timeout: 5000 }), // lazy editor chunk
+  );
   return screen.findByRole("dialog", { name: "Publish dashboard" });
 }
 
