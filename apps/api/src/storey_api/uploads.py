@@ -129,11 +129,16 @@ async def create_upload(
 
 
 async def get_upload_for(
-    session: SessionDep, workspace_id: uuid.UUID, upload_id: uuid.UUID
+    session: SessionDep,
+    workspace_id: uuid.UUID,
+    upload_id: uuid.UUID,
+    *,
+    for_update: bool = False,
 ) -> Upload:
-    upload = await session.scalar(
-        select(Upload).where(Upload.id == upload_id, Upload.workspace_id == workspace_id)
-    )
+    query = select(Upload).where(Upload.id == upload_id, Upload.workspace_id == workspace_id)
+    if for_update:
+        query = query.with_for_update()  # serialises concurrent confirmations
+    upload = await session.scalar(query)
     if upload is None:
         raise HTTPException(404, "Upload not found")
     return upload
