@@ -24,33 +24,49 @@ export default function ViewerPage({
   getToken?: () => Promise<string | null>;
 }) {
   const { slug = "" } = useParams();
+  return <PublicationView key={slug} slug={slug} apiBaseUrl={apiBaseUrl} getToken={getToken} />;
+}
+
+function PublicationView({
+  slug,
+  apiBaseUrl,
+  getToken,
+}: {
+  slug: string;
+  apiBaseUrl: string;
+  getToken?: () => Promise<string | null>;
+}) {
   const [state, setState] = useState<State>({ kind: "loading" });
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     (async () => {
       const headers: Record<string, string> = { Accept: "application/json" };
       const token = getToken ? await getToken() : null;
+      if (signal.aborted) return;
       if (token) headers.Authorization = `Bearer ${token}`;
       const path = getToken ? "viewer" : "public";
       const response = await fetch(`${apiBaseUrl}/${path}/p/${encodeURIComponent(slug)}`, {
         headers,
+        signal,
       });
-      if (!active) return;
+      if (signal.aborted) return;
       if (response.status === 404 || response.status === 401) setState({ kind: "missing" });
       else if (response.status === 429)
         setState({ kind: "error", message: "Too many requests. Please wait a minute." });
       else if (!response.ok)
         setState({ kind: "error", message: "This dashboard couldn't be loaded. Try again." });
-      else setState({ kind: "ready", data: (await response.json()) as PublishedDashboardData });
+      else {
+        const data = (await response.json()) as PublishedDashboardData;
+        if (!signal.aborted) setState({ kind: "ready", data });
+      }
     })().catch(
       () =>
-        active &&
+        !signal.aborted &&
         setState({ kind: "error", message: "This dashboard couldn't be loaded. Try again." }),
     );
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, [apiBaseUrl, slug, getToken]);
 
   if (state.kind === "loading") return <Loading />;

@@ -217,13 +217,15 @@ describe("session restore", () => {
     expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
   });
 
-  test("public links never redirect to sign in", async () => {
+  test("public links load without checking the workspace session", async () => {
     server.use(
       http.get(`${API}/public/p/abc`, () => HttpResponse.json({ detail: "x" }, { status: 404 })),
     );
     const auth = new FakeAuth();
+    const getUser = vi.spyOn(auth, "getUser");
     renderApp("/p/abc", auth);
     expect(await screen.findByText("This dashboard isn't available")).toBeInTheDocument();
+    expect(getUser).not.toHaveBeenCalled();
     expect(auth.restore).not.toHaveBeenCalled();
   });
 });

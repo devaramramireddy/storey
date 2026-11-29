@@ -257,7 +257,7 @@ Keycloak: identity (OIDC)
 
 ```
 storey/
-  CLAUDE.md
+  AGENTS.md         repository guidance for Codex
   README.md
   docs/
     PROJECT_PLAN.md

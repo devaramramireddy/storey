@@ -1,8 +1,10 @@
 import { emptyDashboard } from "@storey/dashboard-spec";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
+import { createMemoryRouter, RouterProvider } from "react-router";
 
+import App from "./App";
 import { expectNoA11yViolations } from "./test/axe";
 import { ALICE, API, FakeAuth, renderApp } from "./test/renderApp";
 import { server } from "./test/server";
@@ -244,6 +246,24 @@ test("a missing dashboard says it isn't available", async () => {
     ),
   );
   renderApp(`/p/${SLUG}`, new FakeAuth(null));
+  expect(await screen.findByText("This dashboard isn't available")).toBeInTheDocument();
+});
+
+test("the previous publication is cleared while a different link loads", async () => {
+  server.use(
+    http.get(`${API}/public/p/${SLUG}`, () => HttpResponse.json(PAYLOAD)),
+    http.get(`${API}/public/p/missing`, async () => {
+      await delay(300);
+      return new HttpResponse(null, { status: 404 });
+    }),
+  );
+  const router = createMemoryRouter([{ path: "*", element: <App apiBaseUrl={API} /> }], {
+    initialEntries: [`/p/${SLUG}`],
+  });
+  render(<RouterProvider router={router} />);
+  expect(await screen.findByText("Dubai sales")).toBeInTheDocument();
+  await act(() => router.navigate("/p/missing"));
+  expect(screen.queryByText("Dubai sales")).not.toBeInTheDocument();
   expect(await screen.findByText("This dashboard isn't available")).toBeInTheDocument();
 });
 

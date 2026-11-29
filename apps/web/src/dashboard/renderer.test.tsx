@@ -129,7 +129,7 @@ test("bar chart offers a visible table view", async () => {
     },
   });
   expect(
-    screen.getByRole("img", { name: "Deals by type: Total by unit_type" }),
+    await screen.findByRole("img", { name: "Deals by type: Total by unit_type" }),
   ).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Show as table" }));
   const table = screen.getByRole("table", { name: "Deals by type" });

@@ -1,9 +1,22 @@
 import type { BarWidget, LineWidget, Theme } from "@storey/dashboard-spec";
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 
-import { Chart, type ChartOption } from "../Chart";
+import type { ChartOption } from "../Chart";
 import { formatValue, type MeasureFormat } from "../format";
 import { colors } from "../theme";
+
+const Chart = lazy(() =>
+  import("../Chart").then(
+    ({ Chart }) => ({ default: Chart }),
+    () => ({
+      default: () => (
+        <p role="status" className="text-sm">
+          Chart unavailable. You can still view the data as a table.
+        </p>
+      ),
+    }),
+  ),
+);
 
 function DataTable({
   columns,
@@ -161,10 +174,18 @@ export function SeriesChart({
             fmts={fmts}
           />
         ) : (
-          <Chart
-            option={option}
-            label={`${widget.title ?? "Chart"}: ${measures.join(", ")} by ${columns[0]}`}
-          />
+          <Suspense
+            fallback={
+              <p role="status" className="text-sm">
+                Loading chart…
+              </p>
+            }
+          >
+            <Chart
+              option={option}
+              label={`${widget.title ?? "Chart"}: ${measures.join(", ")} by ${columns[0]}`}
+            />
+          </Suspense>
         )}
       </div>
     </div>
