@@ -25,6 +25,7 @@ class ColumnProposal:
     nullable: bool
     sample: list[str | None]
     warnings: list[str] = field(default_factory=list)
+    format: str | None = None  # strptime format for date/datetime parsed from text
 
 
 @dataclass
