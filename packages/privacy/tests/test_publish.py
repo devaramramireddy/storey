@@ -71,3 +71,8 @@ def test_case_insensitive_and_deduplicated() -> None:
     p = {(DS, "email"): policy("confidential", "email", "email")}
     uses = [FieldUse(DS, "Email", True, "b1"), FieldUse(DS, "email", True, "b1")]
     assert len(check(uses, p)) == 1
+
+
+def test_issues_name_the_dataset_to_fix() -> None:
+    [issue] = check([FieldUse(DS, "email", True, "b1")], {(DS, "email"): policy("restricted")})
+    assert issue.dataset_id == DS

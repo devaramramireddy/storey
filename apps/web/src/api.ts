@@ -297,6 +297,47 @@ export interface Api {
     id: string,
     widgetId: string,
   ): Promise<{ values?: unknown[]; min?: string | null; max?: string | null }>;
+  checkPublish(ws: string, id: string, body: PublishSettings): Promise<PublishCheck>;
+  publish(ws: string, id: string, body: PublishBody): Promise<PublicationInfo>;
+  getPublication(ws: string, id: string): Promise<PublicationInfo | null>;
+  unpublish(ws: string, id: string): Promise<void>;
+}
+
+export type Visibility = "private" | "invited" | "public";
+
+export interface PublishSettings {
+  visibility: Visibility;
+  k: number;
+}
+
+export interface PublishBody extends PublishSettings {
+  emails: string[];
+  confirm_row_level: boolean;
+}
+
+export interface PrivacyIssue {
+  widget_id: string;
+  column: string;
+  message: string;
+  blocking: boolean;
+  dataset_id: string;
+}
+
+export interface PublishCheck {
+  issues: PrivacyIssue[];
+  row_level_tables: { widget_id: string; title: string; columns: string[] }[];
+  combinations: number;
+  max_combinations: number;
+}
+
+export interface PublicationInfo {
+  slug: string;
+  status: "building" | "live" | "failed" | "unpublished";
+  visibility: Visibility;
+  k: number;
+  url: string;
+  error?: string | null;
+  emails?: string[];
 }
 
 const wsPath = (ws: string) => `/workspaces/${encodeURIComponent(ws)}`;
@@ -392,6 +433,27 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
       request(`${dashPath(ws, id)}/filters/${encodeURIComponent(widgetId)}/options`, {
         method: "POST",
       }),
+    checkPublish: (ws, id, body) =>
+      request<PublishCheck>(`${dashPath(ws, id)}/publish/check`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    publish: (ws, id, body) =>
+      request<PublicationInfo>(`${dashPath(ws, id)}/publish`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    getPublication: async (ws, id) => {
+      try {
+        return await request<PublicationInfo>(`${dashPath(ws, id)}/publication`);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) return null;
+        throw err;
+      }
+    },
+    unpublish: async (ws, id) => {
+      await request(`${dashPath(ws, id)}/publication`, { method: "DELETE" });
+    },
     runQuery: (ws, body) =>
       request<QueryResult>(`${wsPath(ws)}/query`, { method: "POST", body: JSON.stringify(body) }),
     getDataset: (ws, id) =>

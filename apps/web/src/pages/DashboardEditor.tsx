@@ -10,6 +10,8 @@ import {
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
+import { PublishDialog } from "../publish/PublishDialog";
+
 import { ApiError, type DashboardRecord, type DashboardVersionInfo } from "../api";
 import { initHistory, record, redo, undo, type History } from "../dashboard/history";
 import type { BreakpointName } from "../dashboard/layout";
@@ -170,6 +172,7 @@ function Editor({ record: initial, ws }: { record: DashboardRecord; ws: string }
   const [pageId, setPageId] = useState(initial.spec.pages[0]?.id ?? "");
   const [selected, setSelected] = useState<string | null>(null);
   const [panel, setPanel] = useState<"properties" | "versions">("properties");
+  const [publishing, setPublishing] = useState(false);
   const [save, setSave] = useState<SaveState>("idle");
   const [savedRevision, setSavedRevision] = useState(initial.revision);
   const revision = useRef(initial.revision);
@@ -400,9 +403,20 @@ function Editor({ record: initial, ws }: { record: DashboardRecord; ws: string }
         >
           Preview
         </Link>
+        <button type="button" className={secondaryButtonClass} onClick={() => setPublishing(true)}>
+          Publish
+        </button>
         <span role="status" className="text-sm text-slate-600">
           {status}
         </span>
+        {publishing && (
+          <PublishDialog
+            ws={ws}
+            dashboardId={initial.id}
+            beforePublish={flush}
+            onClose={() => setPublishing(false)}
+          />
+        )}
       </div>
       {save === "conflict" && (
         <div

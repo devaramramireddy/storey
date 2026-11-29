@@ -127,6 +127,7 @@ def _issue_out(i: Issue) -> dict[str, Any]:
         "column": i.column,
         "message": i.message,
         "blocking": i.blocking,
+        "dataset_id": i.dataset_id,
     }
 
 

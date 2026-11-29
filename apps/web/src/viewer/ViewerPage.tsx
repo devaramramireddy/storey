@@ -1,0 +1,71 @@
+import { useEffect, useState } from "react";
+import { useParams } from "react-router";
+
+import { Centered, Loading } from "../pages/ui";
+import { PublishedDashboard } from "./PublishedDashboard";
+import type { PublishedDashboardData } from "./types";
+
+type State =
+  | { kind: "loading" }
+  | { kind: "ready"; data: PublishedDashboardData }
+  | { kind: "missing" }
+  | { kind: "error"; message: string };
+
+/**
+ * Lightweight published viewer (PUB-2, PUB-4): loaded as its own chunk and
+ * never imports builder modules. Public links need no sign-in; invited and
+ * private links send the viewer's token.
+ */
+export default function ViewerPage({
+  apiBaseUrl,
+  getToken,
+}: {
+  apiBaseUrl: string;
+  getToken?: () => Promise<string | null>;
+}) {
+  const { slug = "" } = useParams();
+  const [state, setState] = useState<State>({ kind: "loading" });
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const headers: Record<string, string> = { Accept: "application/json" };
+      const token = getToken ? await getToken() : null;
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const path = getToken ? "viewer" : "public";
+      const response = await fetch(`${apiBaseUrl}/${path}/p/${encodeURIComponent(slug)}`, {
+        headers,
+      });
+      if (!active) return;
+      if (response.status === 404 || response.status === 401) setState({ kind: "missing" });
+      else if (response.status === 429)
+        setState({ kind: "error", message: "Too many requests. Please wait a minute." });
+      else if (!response.ok)
+        setState({ kind: "error", message: "This dashboard couldn't be loaded. Try again." });
+      else setState({ kind: "ready", data: (await response.json()) as PublishedDashboardData });
+    })().catch(
+      () =>
+        active &&
+        setState({ kind: "error", message: "This dashboard couldn't be loaded. Try again." }),
+    );
+    return () => {
+      active = false;
+    };
+  }, [apiBaseUrl, slug, getToken]);
+
+  if (state.kind === "loading") return <Loading />;
+  if (state.kind !== "ready")
+    return (
+      <Centered>
+        <p role="alert" className="text-lg">
+          {state.kind === "missing" ? "This dashboard isn't available" : state.message}
+        </p>
+      </Centered>
+    );
+  return (
+    <main className="mx-auto flex max-w-screen-2xl flex-col gap-6 px-4 py-8 text-slate-900 sm:px-6">
+      <PublishedDashboard data={state.data} />
+      <footer className="text-xs text-slate-500">Made with Storey</footer>
+    </main>
+  );
+}

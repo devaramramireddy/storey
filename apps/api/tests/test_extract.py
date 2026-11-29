@@ -123,3 +123,27 @@ def test_too_many_combinations_fail_clearly(
 def test_combination_keys_are_order_independent() -> None:
     assert combination_key({"b": "x", "a": "y"}) == combination_key({"a": "y", "b": "x"})
     assert combination_key({}) == "all"
+
+
+def test_measure_formats_travel_with_the_extract(tmp_path: Path, model: sm.SemanticModel) -> None:
+    ds = model.datasets[0]
+    priced = sm.SemanticModel(
+        [
+            sm.Dataset(
+                ds.id,
+                ds.name,
+                ds.parquet_path,
+                ds.columns,
+                measures=[
+                    sm.Measure(
+                        "Total", "SUM([price])", format="currency", decimals=0, currency="AED"
+                    )
+                ],
+            )
+        ],
+        [],
+    )
+    extract = build_extract(spec([KPI]), priced, k=5)
+    assert extract["pages"]["p1"]["formats"] == {
+        "k1": {"Total": {"format": "currency", "decimals": 0, "currency": "AED"}}
+    }

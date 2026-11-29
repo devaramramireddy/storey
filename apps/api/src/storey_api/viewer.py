@@ -37,6 +37,13 @@ DISPLAY_KEYS = {
     "orientation",
     "markdown",
     "control",
+    # Names only (already shown as column and filter labels), never where data comes from.
+    "measure",
+    "measures",
+    "dimension",
+    "dimensions",
+    "time_field",
+    "field",
 }
 _CACHE: "OrderedDict[tuple[str, str], tuple[bytes, str]]" = OrderedDict()
 _CACHE_SIZE = 32
@@ -51,7 +58,7 @@ def _not_found() -> HTTPException:
 def viewer_payload(pub: Publication, extract: dict[str, Any]) -> dict[str, Any]:
     pages = []
     for page in pub.spec["pages"]:
-        data = extract["pages"].get(page["id"], {"filters": {}, "results": {}})
+        data = extract["pages"].get(page["id"], {})
         pages.append(
             {
                 "id": page["id"],
@@ -60,8 +67,9 @@ def viewer_payload(pub: Publication, extract: dict[str, Any]) -> dict[str, Any]:
                 "widgets": [
                     {k: v for k, v in w.items() if k in DISPLAY_KEYS} for w in page["widgets"]
                 ],
-                "filters": data["filters"],
-                "results": data["results"],
+                "filters": data.get("filters", {}),
+                "formats": data.get("formats", {}),
+                "results": data.get("results", {}),
             }
         )
     return {
@@ -69,6 +77,8 @@ def viewer_payload(pub: Publication, extract: dict[str, Any]) -> dict[str, Any]:
         "theme": pub.spec["theme"],
         "pages": pages,
         "published_at": extract.get("published_at"),
+        "k": extract.get("k"),
+        "suppressed": bool(extract.get("suppressed")),  # whether, not how many
     }
 
 

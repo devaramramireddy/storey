@@ -1,27 +1,36 @@
-import type { ReactNode } from "react";
+import { lazy, Suspense, useCallback, type ReactNode } from "react";
 import { Route, Routes } from "react-router";
 
 import type { AuthClient } from "./auth";
 import Callback from "./pages/Callback";
 import ConfirmSchema from "./pages/ConfirmSchema";
 import CreateWorkspace from "./pages/CreateWorkspace";
-import DashboardEditor from "./pages/DashboardEditor";
-import DashboardView from "./pages/DashboardView";
-import DatasetPage from "./pages/DatasetPage";
 import Home from "./pages/Home";
 import Landing from "./pages/Landing";
-import ModelPage from "./pages/Model";
 import Start from "./pages/Start";
 import UploadPage from "./pages/Upload";
 import { Loading } from "./pages/ui";
 import { SessionProvider } from "./session";
+
+// Builder pages load on demand, so a public link never downloads the builder.
+const DashboardEditor = lazy(() => import("./pages/DashboardEditor"));
+const DashboardView = lazy(() => import("./pages/DashboardView"));
+const ModelPage = lazy(() => import("./pages/Model"));
+const DatasetPage = lazy(() => import("./pages/DatasetPage"));
+const ViewerPage = lazy(() => import("./viewer/ViewerPage"));
 import { useSession } from "./session-context";
 
 function SignedIn({ children }: { children: ReactNode }) {
   const { status } = useSession();
   if (status === "loading") return <Loading />;
   if (status === "signedOut") return <Landing />;
-  return children;
+  return <Suspense fallback={<Loading />}>{children}</Suspense>;
+}
+
+function InvitedViewer({ apiBaseUrl }: { apiBaseUrl: string }) {
+  const { auth } = useSession();
+  const getToken = useCallback(async () => (await auth.getUser())?.accessToken ?? null, [auth]);
+  return <ViewerPage apiBaseUrl={apiBaseUrl} getToken={getToken} />;
 }
 
 export default function App({ auth, apiBaseUrl }: { auth: AuthClient; apiBaseUrl: string }) {
@@ -29,6 +38,22 @@ export default function App({ auth, apiBaseUrl }: { auth: AuthClient; apiBaseUrl
     <SessionProvider auth={auth} apiBaseUrl={apiBaseUrl}>
       <Routes>
         <Route path="/callback" element={<Callback />} />
+        <Route
+          path="/p/:slug"
+          element={
+            <Suspense fallback={<Loading />}>
+              <ViewerPage apiBaseUrl={apiBaseUrl} />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/v/:slug"
+          element={
+            <SignedIn>
+              <InvitedViewer apiBaseUrl={apiBaseUrl} />
+            </SignedIn>
+          }
+        />
         <Route
           path="/"
           element={

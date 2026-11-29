@@ -113,6 +113,23 @@ def _widget_result(
     return {"columns": columns, "rows": postprocess(widget, kept)}, removed
 
 
+def _formats(widgets: list[dict[str, Any]], model: sm.SemanticModel) -> dict[str, Any]:
+    """How each widget's measures are displayed (viewers have no model)."""
+    out: dict[str, Any] = {}
+    for w in widgets:
+        ds = next((d for d in model.datasets if d.id == w.get("dataset_id")), None)
+        names = [w["measure"]] if w.get("measure") else list(w.get("measures") or [])
+        found = {
+            m.name: {"format": m.format, "decimals": m.decimals, "currency": m.currency}
+            for name in names
+            for m in (ds.measures if ds else [])
+            if m.name.lower() == name.lower()
+        }
+        if found:
+            out[w["id"]] = found
+    return out
+
+
 def build_extract(spec: dict[str, Any], model: sm.SemanticModel, k: int) -> dict[str, Any]:
     if k < 5:
         raise PublishError("k must be at least 5")
@@ -159,6 +176,7 @@ def build_extract(spec: dict[str, Any], model: sm.SemanticModel, k: int) -> dict
                 suppressed += removed
             results[key] = out
         pages[page["id"]] = {
+            "formats": _formats(widgets, model),
             "filters": {
                 fid: [{"key": c.key, "label": c.label} for c in cs] for fid, cs in choices.items()
             },

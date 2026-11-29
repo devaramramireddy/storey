@@ -29,6 +29,8 @@ export interface RendererProps {
   loadOptions: OptionsLoader;
   /** Saved revision; filter choices reload when it changes. */
   revision?: number;
+  /** Published viewers render filters from precomputed choices instead. */
+  renderFilter?: (widget: Widget & { type: "filter" }) => ReactNode;
   /** Force a breakpoint (the editor always edits the desktop layout). */
   breakpoint?: BreakpointName;
   editor?: {
@@ -41,6 +43,7 @@ export interface RendererProps {
 function Body({ widget, props }: { widget: Widget; props: RendererProps }): ReactNode {
   if (widget.type === "text") return <Markdown source={widget.markdown} />;
   if (widget.type === "filter") {
+    if (props.renderFilter) return props.renderFilter(widget);
     if (!widget.field)
       return (
         <p className="text-sm" style={{ color: "var(--dash-text-2)" }}>
@@ -64,6 +67,12 @@ function Body({ widget, props }: { widget: Widget; props: RendererProps }): Reac
         {props.loading ? "Loading…" : ""}
       </p>
     );
+  if ("hidden" in d)
+    return (
+      <p className="text-sm" style={{ color: "var(--dash-text-2)" }}>
+        Hidden for privacy
+      </p>
+    );
   if ("error" in d)
     return (
       <p className="text-sm" style={{ color: "var(--dash-text-2)" }}>
@@ -77,7 +86,7 @@ function Body({ widget, props }: { widget: Widget; props: RendererProps }): Reac
       </p>
     );
   const fmts = fieldsOf(widget).map((m) =>
-    "dataset_id" in widget ? props.measure(widget.dataset_id, m) : undefined,
+    props.measure("dataset_id" in widget ? widget.dataset_id : "", m, widget.id),
   );
   if (widget.type === "kpi") return <Kpi widget={widget} rows={d.rows} fmt={fmts[0]} />;
   if (widget.type === "table") {

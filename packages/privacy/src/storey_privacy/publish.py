@@ -41,6 +41,7 @@ class Issue:
     column: str
     message: str
     blocking: bool = True
+    dataset_id: str = ""
 
 
 def check(uses: list[FieldUse], policies: dict[tuple[str, str], ColumnPolicy]) -> list[Issue]:
@@ -48,7 +49,8 @@ def check(uses: list[FieldUse], policies: dict[tuple[str, str], ColumnPolicy]) -
 
     def add(use: FieldUse, message: str) -> None:
         issues.setdefault(
-            (use.widget_id, use.column.lower()), Issue(use.widget_id, use.column, message)
+            (use.widget_id, use.column.lower()),
+            Issue(use.widget_id, use.column, message, dataset_id=use.dataset_id),
         )
 
     for use in uses:

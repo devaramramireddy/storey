@@ -1,6 +1,10 @@
 import type { ModelMeasure } from "../api";
 
-export type WidgetData = { columns: string[]; rows: unknown[][] } | { error: string };
+export type WidgetData =
+  | { columns: string[]; rows: unknown[][] }
+  | { error: string }
+  /** Published dashboards: nothing left after privacy suppression. */
+  | { hidden: true };
 
 export interface FilterState {
   values?: (string | number | boolean)[];
@@ -8,4 +12,8 @@ export interface FilterState {
   to?: string;
 }
 
-export type MeasureLookup = (datasetId: string, name: string) => ModelMeasure | undefined;
+export type MeasureLookup = (
+  datasetId: string,
+  name: string,
+  widgetId: string,
+) => Pick<ModelMeasure, "format" | "decimals" | "currency"> | undefined;

@@ -436,3 +436,29 @@ async def test_check_reports_how_many_filter_combinations_will_be_precomputed(
     ).json()
     assert body["combinations"] >= 2
     assert body["max_combinations"] == 2000
+
+
+async def test_check_issues_link_to_the_dataset(
+    client: httpx.AsyncClient, setup: dict[str, Any]
+) -> None:
+    await save_widgets(
+        client,
+        setup,
+        [
+            {
+                "id": "b1",
+                "type": "bar",
+                "dataset_id": setup["ds"],
+                "measures": ["Leads"],
+                "dimension": "email",
+            }
+        ],
+    )
+    body = (
+        await client.post(
+            f"/workspaces/{setup['ws']}/dashboards/{setup['d']['id']}/publish/check",
+            json={"visibility": "public", "k": 5},
+            headers=auth(),
+        )
+    ).json()
+    assert body["issues"][0]["dataset_id"] == setup["ds"]

@@ -50,6 +50,7 @@ EXTRACT = {
     "pages": {
         "p1": {
             "filters": {"f1": [{"key": "all", "label": "All"}]},
+            "formats": {"b1": {"Deals": {"format": "number", "decimals": 0, "currency": None}}},
             "results": {"all": {"b1": {"columns": ["unit_type", "Deals"], "rows": [["Villa", 6]]}}},
         }
     },
@@ -101,6 +102,7 @@ async def test_public_live_is_cacheable_and_supports_etags(
     assert r.headers["cache-control"] == "public, max-age=60"
     body = r.json()
     assert body["title"] == "Sales"
+    assert body["suppressed"] is True and body["k"] == 5
     assert body["pages"][0]["results"]["all"]["b1"]["rows"] == [["Villa", 6]]
     assert body["pages"][0]["filters"]["f1"] == [{"key": "all", "label": "All"}]
     again = await client.get(f"/public/p/{pub.slug}", headers={"If-None-Match": r.headers["etag"]})
@@ -115,13 +117,25 @@ async def test_payload_has_no_dataset_ids_or_field_definitions(
     text = json.dumps(body)
     assert DS not in text and "dataset_id" not in text
     widgets = {w["id"]: w for w in body["pages"][0]["widgets"]}
+    # Names are already visible as result column and filter labels; data sources are not.
     assert widgets["b1"] == {
         "id": "b1",
         "type": "bar",
         "title": "By type",
         "orientation": "vertical",
+        "measures": ["Deals"],
+        "dimension": "unit_type",
     }
-    assert widgets["f1"] == {"id": "f1", "type": "filter", "title": "Type", "control": "dropdown"}
+    assert widgets["f1"] == {
+        "id": "f1",
+        "type": "filter",
+        "title": "Type",
+        "control": "dropdown",
+        "field": "unit_type",
+    }
+    assert body["pages"][0]["formats"] == {
+        "b1": {"Deals": {"format": "number", "decimals": 0, "currency": None}}
+    }
     assert widgets["t1"]["markdown"] == "# Hello"
 
 
