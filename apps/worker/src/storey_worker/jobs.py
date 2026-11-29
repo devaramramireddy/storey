@@ -1,12 +1,17 @@
-"""Background jobs. File parsing happens here, never in the API process (ING-8)."""
+"""Background jobs. File parsing happens in an isolated child process (ING-8).
 
-import asyncio
+Every job ends with the upload in a final state: a failure of any kind, including
+timeouts and cancellation, marks it failed with a plain-English message.
+"""
+
 import logging
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, select
+from arq.worker import Retry
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from storey_api import audit
@@ -21,19 +26,17 @@ from storey_api.models import (
 )
 from storey_api.storage import LocalStorage
 from storey_ingest.build import BuildResult, ConfirmedColumn, build_parquet
-from storey_ingest.detect import detect_format
-from storey_ingest.propose import propose
-from storey_ingest.scan import Scanner, blocked
-from storey_ingest.schema import (
-    FileFormat,
-    IngestError,
-    TableProposal,
-    table_from_dict,
-    table_to_dict,
-)
+from storey_ingest.isolate import run_isolated
+from storey_ingest.pipeline import propose_file
+from storey_ingest.schema import IngestError, TableProposal, table_from_dict, table_to_dict
 
 log = logging.getLogger(__name__)
 GENERIC_ERROR = "We could not read this file. Please check it and try again."
+STUCK_ERROR = "This upload stopped unexpectedly. Please try again."
+PARSE_TIMEOUT = 240  # below the Arq job timeout, so we fail cleanly first
+PARSE_MEMORY_MB = 2048
+STUCK_AFTER = timedelta(minutes=10)
+MISSING_RETRIES = 5
 
 
 async def ping(ctx: dict[str, Any]) -> str:
@@ -56,53 +59,76 @@ async def _set_status(
             setattr(upload, key, value)
 
 
+async def _fail(ctx: dict[str, Any], upload_id: uuid.UUID, message: str) -> None:
+    try:
+        await _set_status(ctx, upload_id, UploadStatus.FAILED, error=message)
+    except Exception:  # never mask the original problem
+        log.exception("could not mark upload %s failed", upload_id)
+
+
 async def _load(ctx: dict[str, Any], upload_id: uuid.UUID) -> Upload:
     async with _sessionmaker(ctx)() as session:
-        upload = await session.get_one(Upload, upload_id)
+        upload = await session.get(Upload, upload_id)
+        if upload is None:
+            # The API commits before queueing, but be safe against replicas lagging.
+            if ctx.get("job_try", 1) < MISSING_RETRIES:
+                raise Retry(defer=1)
+            raise LookupError(f"upload {upload_id} not found")
         session.expunge(upload)
         return upload
 
 
-def _propose_sync(
-    scanner: Scanner, path: Path, filename: str
-) -> tuple[FileFormat, list[TableProposal]]:
-    try:
-        fmt = detect_format(path, filename)
-        scanner.scan(path, fmt)
-        return fmt, propose(path, fmt)
-    except PermissionError as exc:  # host antivirus quarantined the file
-        raise blocked("the server's security software prevented reading it") from exc
+def _limits(ctx: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "timeout": ctx.get("parse_timeout", PARSE_TIMEOUT),
+        "memory_mb": ctx.get("parse_memory_mb", PARSE_MEMORY_MB),
+    }
 
 
 async def ingest_upload(ctx: dict[str, Any], upload_id: str) -> None:
     uid = uuid.UUID(upload_id)
     upload = await _load(ctx, uid)
+    if upload.status != UploadStatus.PENDING:
+        return  # already handled (idempotent)
     storage: LocalStorage = ctx["storage"]
     path = storage.upload_path(upload.workspace_id, upload.id, upload.extension)
-    await _set_status(ctx, uid, UploadStatus.PROCESSING)
     try:
-        fmt, tables = await asyncio.to_thread(_propose_sync, ctx["scanner"], path, upload.filename)
+        await _set_status(ctx, uid, UploadStatus.PROCESSING)
+        fmt, tables = await _in_thread(
+            run_isolated, propose_file, ctx["scanner"], path, upload.filename, **_limits(ctx)
+        )
+        await _set_status(
+            ctx,
+            uid,
+            UploadStatus.AWAITING_CONFIRMATION,
+            format=fmt,
+            error=None,
+            proposal={"format": fmt, "tables": [table_to_dict(t) for t in tables]},
+        )
     except IngestError as exc:
-        await _set_status(ctx, uid, UploadStatus.FAILED, error=str(exc))
-        return
+        await _fail(ctx, uid, str(exc))
     except Exception:
         log.exception("ingest_upload failed for %s", upload_id)
-        await _set_status(ctx, uid, UploadStatus.FAILED, error=GENERIC_ERROR)
-        return
-    await _set_status(
-        ctx,
-        uid,
-        UploadStatus.AWAITING_CONFIRMATION,
-        format=fmt,
-        error=None,
-        proposal={"format": fmt, "tables": [table_to_dict(t) for t in tables]},
-    )
+        await _fail(ctx, uid, GENERIC_ERROR)
+    except BaseException:  # cancelled or timed out by Arq: record, then let it propagate
+        await _fail(ctx, uid, GENERIC_ERROR)
+        raise
+
+
+async def _in_thread(fn: Any, *args: Any, **kwargs: Any) -> Any:
+    import asyncio
+
+    return await asyncio.to_thread(fn, *args, **kwargs)
 
 
 async def build_snapshot(ctx: dict[str, Any], upload_id: str) -> None:
     uid = uuid.UUID(upload_id)
     upload = await _load(ctx, uid)
+    if upload.status != UploadStatus.BUILDING:
+        return
     storage: LocalStorage = ctx["storage"]
+    out: Path | None = None
+    dataset_id: uuid.UUID | None = None
     try:
         confirmation = upload.confirmation or {}
         proposal = upload.proposal or {}
@@ -114,45 +140,67 @@ async def build_snapshot(ctx: dict[str, Any], upload_id: str) -> None:
         snapshot_id = uuid.uuid4()
         source = storage.upload_path(upload.workspace_id, upload.id, upload.extension)
         out = storage.snapshot_path(upload.workspace_id, dataset_id, snapshot_id)
-        result: BuildResult = await asyncio.to_thread(
-            build_parquet, source, proposal["format"], table, columns, out
+        result: BuildResult = await _in_thread(
+            run_isolated,
+            build_parquet,
+            source,
+            proposal["format"],
+            table,
+            columns,
+            out,
+            **_limits(ctx),
         )
-    except IngestError as exc:
-        await _set_status(ctx, uid, UploadStatus.FAILED, error=str(exc))
-        return
-    except Exception:
-        log.exception("build_snapshot failed for %s", upload_id)
-        await _set_status(ctx, uid, UploadStatus.FAILED, error=GENERIC_ERROR)
-        return
+        await _finalise(ctx, upload, table, columns, dataset_id, snapshot_id, out, result)
+    except BaseException as exc:
+        if isinstance(exc, IngestError):
+            message = str(exc)
+        else:
+            log.exception("build_snapshot failed for %s", upload_id)
+            message = GENERIC_ERROR
+        await _cleanup_failed_build(ctx, uid, out, dataset_id, message)
+        if not isinstance(exc, Exception):
+            raise
 
+
+async def _finalise(
+    ctx: dict[str, Any],
+    upload: Upload,
+    table: TableProposal,
+    columns: list[ConfirmedColumn],
+    dataset_id: uuid.UUID,
+    snapshot_id: uuid.UUID,
+    out: Path,
+    result: BuildResult,
+) -> None:
     async with _sessionmaker(ctx)() as session, session.begin():
         dataset = await session.get_one(Dataset, dataset_id)
-        snapshot = Snapshot(
-            id=snapshot_id,
-            dataset_id=dataset.id,
-            workspace_id=upload.workspace_id,
-            upload_id=upload.id,
-            path=str(out),
-            source_sha256=upload.sha256,
-            row_count=result.row_count,
+        session.add(
+            Snapshot(
+                id=snapshot_id,
+                dataset_id=dataset.id,
+                workspace_id=upload.workspace_id,
+                upload_id=upload.id,
+                path=str(out),
+                source_sha256=upload.sha256,
+                row_count=result.row_count,
+            )
         )
-        session.add(snapshot)
         await session.flush()
         included = [c for c in columns if c.include]
         originals = {c.name: c.original_name for c in table.columns}
         for position, column in enumerate(included):
             session.add(
                 SnapshotColumn(
-                    snapshot_id=snapshot.id,
+                    snapshot_id=snapshot_id,
                     position=position,
                     name=column.name,
-                    original_name=originals.get(column.source, column.source),
+                    original_name=originals.get(column.source, column.source)[:255],
                     type=column.type,
                 )
             )
         await _sync_dataset_columns(session, dataset.id, table, included)
         if dataset.pinned_snapshot_id is None:
-            dataset.current_snapshot_id = snapshot.id  # ING-6: latest unless pinned
+            dataset.current_snapshot_id = snapshot_id  # ING-6: latest unless pinned
         actor = await session.get(User, upload.created_by)
         await audit.record(
             session,
@@ -160,16 +208,59 @@ async def build_snapshot(ctx: dict[str, Any], upload_id: str) -> None:
             actor=actor,
             workspace_id=upload.workspace_id,
             target_type="snapshot",
-            target_id=str(snapshot.id),
+            target_id=str(snapshot_id),
             metadata={
                 "dataset_id": str(dataset.id),
                 "row_count": result.row_count,
                 "cast_failures": result.cast_failures,
             },
         )
-        row = await session.get_one(Upload, uid)
+        row = await session.get_one(Upload, upload.id)
         row.status = UploadStatus.READY
         row.error = None
+
+
+async def _cleanup_failed_build(
+    ctx: dict[str, Any],
+    upload_id: uuid.UUID,
+    out: Path | None,
+    dataset_id: uuid.UUID | None,
+    message: str,
+) -> None:
+    if out is not None:
+        await _in_thread(out.unlink, missing_ok=True)
+    await _fail(ctx, upload_id, message)
+    if dataset_id is None:
+        return
+    try:
+        async with _sessionmaker(ctx)() as session, session.begin():
+            snapshots = await session.scalar(
+                select(func.count()).select_from(Snapshot).where(Snapshot.dataset_id == dataset_id)
+            )
+            if not snapshots:  # created for this upload; free the name for a retry
+                await session.execute(delete(Dataset).where(Dataset.id == dataset_id))
+    except Exception:
+        log.exception("could not remove empty dataset %s", dataset_id)
+
+
+async def sweep_stuck_uploads(ctx: dict[str, Any]) -> int:
+    """Fail uploads left mid-way by a crashed or restarted worker."""
+    cutoff = datetime.now(UTC) - STUCK_AFTER
+    async with _sessionmaker(ctx)() as session, session.begin():
+        result = await session.execute(
+            update(Upload)
+            .where(
+                Upload.status.in_(
+                    [UploadStatus.PENDING, UploadStatus.PROCESSING, UploadStatus.BUILDING]
+                ),
+                Upload.updated_at < cutoff,
+            )
+            .values(status=UploadStatus.FAILED, error=STUCK_ERROR)
+        )
+    count = int(getattr(result, "rowcount", 0) or 0)
+    if count:
+        log.warning("marked %d stuck uploads as failed", count)
+    return count
 
 
 async def _sync_dataset_columns(

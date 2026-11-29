@@ -44,6 +44,7 @@ class TableProposal:
     first_column: int = 0
     column_indexes: list[int] = field(default_factory=list)
     excluded_rows: list[int] = field(default_factory=list)
+    skipped_rows: list[int] = field(default_factory=list)  # blank/note rows in range
     warnings: list[str] = field(default_factory=list)
 
 

@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 from api_support import FakeQueue, auth
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -140,3 +141,44 @@ def test_display_filename_strips_control_characters() -> None:
     assert display_filename("   ") == "upload"
     assert safe_extension("../../x.CSV") == ".csv"
     assert safe_extension("evil.sh") == ".bin"
+
+
+async def test_upload_without_content_length_is_411(client: httpx.AsyncClient) -> None:
+    ws = await workspace(client)
+
+    async def chunks() -> Any:
+        yield b"--x\r\nContent-Disposition: form-data; name=file; filename=a.csv\r\n\r\n"
+        yield b"a\n1\n\r\n--x--\r\n"
+
+    response = await client.post(
+        f"/workspaces/{ws}/uploads",
+        content=chunks(),
+        headers=auth(**{"Content-Type": "multipart/form-data; boundary=x"}),
+    )
+    assert response.status_code == 411
+
+
+async def test_job_is_queued_only_after_commit(
+    client: httpx.AsyncClient, queue: FakeQueue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy.ext.asyncio import AsyncSession as Session
+
+    events: list[str] = []
+    original_commit = Session.commit
+
+    async def commit(self: Session) -> None:
+        events.append("commit")
+        await original_commit(self)
+
+    original_enqueue = queue.enqueue_job
+
+    async def enqueue(function: str, *args: object) -> None:
+        events.append(f"enqueue:{function}")
+        await original_enqueue(function, *args)
+
+    ws = await workspace(client)
+    monkeypatch.setattr(Session, "commit", commit)
+    monkeypatch.setattr(queue, "enqueue_job", enqueue)
+    events.clear()
+    assert (await upload(client, ws)).status_code == 202
+    assert events.index("commit") < events.index("enqueue:ingest_upload")

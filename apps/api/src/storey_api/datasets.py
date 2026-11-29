@@ -195,8 +195,10 @@ async def confirm_upload(
     )
     await session.flush()
     await session.refresh(upload)
+    out = to_out(upload)
+    await session.commit()  # the worker must be able to see the confirmation
     await queue.enqueue_job("build_snapshot", str(upload.id))
-    return to_out(upload)
+    return out
 
 
 async def _snapshot_out(session: SessionDep, snapshot_id: uuid.UUID | None) -> SnapshotOut | None:

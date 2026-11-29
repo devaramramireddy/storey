@@ -120,3 +120,63 @@ def test_no_partial_file_left_on_failure(tmp_path: Path) -> None:
     with pytest.raises(KeyError):
         build_parquet(src, "csv", table, [ConfirmedColumn("nope", "x", "string", True, None)], out)
     assert list(tmp_path.glob("*.parquet*")) == []
+
+
+def test_merged_data_cells_match_the_preview(tmp_path: Path) -> None:
+    """Review #4: merged cells are filled the same way in preview and snapshot."""
+    import openpyxl
+
+    src = tmp_path / "merged.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.worksheets[0]
+    ws.append(["Community", "Units"])
+    for community, units in [("Marina", 1), (None, 2), (None, 3), ("JVC", 4)]:
+        ws.append([community, units])
+    ws.merge_cells("A2:A4")
+    wb.save(src)
+    [table] = propose_excel(src)
+    assert table.columns[0].sample[:4] == ["Marina", "Marina", "Marina", "JVC"]
+    out = tmp_path / "m.parquet"
+    build_parquet(src, "xlsx", table, confirm_all(table), out)
+    assert pl.read_parquet(out)["Community"].to_list() == ["Marina", "Marina", "Marina", "JVC"]
+
+
+def test_note_row_between_blocks_is_not_data(tmp_path: Path) -> None:
+    """Review #4: a single-cell note row skipped by the proposal is skipped by the build."""
+    import openpyxl
+
+    src = tmp_path / "notes.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.worksheets[0]
+    ws.append(["Community", "Units"])
+    ws.append(["Marina", 1])
+    ws.append(["JVC", 2])
+    ws.append([])
+    ws.append(["Q2 2026"])
+    ws.append(["Downtown", 3])
+    ws.append(["Arabian Ranches", 4])
+    wb.save(src)
+    [table] = propose_excel(src)
+    out = tmp_path / "n.parquet"
+    result = build_parquet(src, "xlsx", table, confirm_all(table), out)
+    assert result.row_count == table.row_count == 4
+    assert "Q2 2026" not in pl.read_parquet(out)["Community"].to_list()
+
+
+def test_short_first_csv_row_builds(tmp_path: Path) -> None:
+    """Review #5: a short first data row must not break the build."""
+    src = tmp_path / "short.csv"
+    src.write_text("A,B,C\n1,2\n3,4,5\n")
+    [table] = propose(src, "csv")
+    out = tmp_path / "s.parquet"
+    result = build_parquet(src, "csv", table, confirm_all(table), out)
+    assert result.row_count == 2
+    assert pl.read_parquet(out)["C"].to_list() == [None, 5]
+
+
+def test_long_csv_header_truncated_and_builds(tmp_path: Path) -> None:
+    """Review #2a: 300-character headers are cut to 255 for display."""
+    src = tmp_path / "long.csv"
+    src.write_text("h" * 300 + ",b\nx,y\n")
+    [table] = propose(src, "csv")
+    assert len(table.columns[0].original_name) == 255

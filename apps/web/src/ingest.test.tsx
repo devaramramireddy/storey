@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 
 import { expectNoA11yViolations } from "./test/axe";
 import { ALICE, API, FakeAuth, renderApp } from "./test/renderApp";
+import { pollConfig } from "./queries";
 import { CORS, server } from "./test/server";
 
 const WS = "0190a000-0000-7000-8000-000000000001";
@@ -258,5 +259,54 @@ describe("confirm schema", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Create dataset" }));
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText('A dataset named "Sales" already exists')).toBeInTheDocument();
+  });
+});
+
+describe("stuck and failed uploads (M1.1 review)", () => {
+  test("a failed build shows the reason and a way out instead of the form", async () => {
+    server.use(
+      workspace(),
+      datasets(),
+      http.get(`${API}/workspaces/${WS}/uploads/${UP}`, () =>
+        HttpResponse.json(
+          upload("failed", { proposal: PROPOSAL, error: "We could not read this file." }),
+        ),
+      ),
+    );
+    renderApp(`/w/${WS}/uploads/${UP}/confirm`, new FakeAuth(ALICE));
+    expect(await screen.findByText("We could not read this file.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Try another file" })).toHaveAttribute(
+      "href",
+      `/w/${WS}/upload`,
+    );
+    expect(screen.queryByRole("button", { name: "Create dataset" })).not.toBeInTheDocument();
+  });
+
+  test("polling stops after a limit with a message", async () => {
+    const saved = { ...pollConfig };
+    pollConfig.intervalMs = 10;
+    pollConfig.maxPolls = 3;
+    try {
+      server.use(
+        workspace(),
+        datasets(),
+        http.post(`${API}/workspaces/${WS}/uploads`, () =>
+          HttpResponse.json(upload("pending"), { status: 202, headers: CORS }),
+        ),
+        http.get(`${API}/workspaces/${WS}/uploads/${UP}`, () =>
+          HttpResponse.json(upload("processing")),
+        ),
+      );
+      renderApp(`/w/${WS}/upload`, new FakeAuth(ALICE));
+      await userEvent.upload(
+        await screen.findByLabelText("Choose a file"),
+        new File(["a"], "a.csv"),
+      );
+      expect(
+        await screen.findByText(/taking longer than expected/, {}, { timeout: 3000 }),
+      ).toBeInTheDocument();
+    } finally {
+      Object.assign(pollConfig, saved);
+    }
   });
 });

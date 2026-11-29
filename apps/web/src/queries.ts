@@ -26,7 +26,8 @@ export function useCreateWorkspace() {
   });
 }
 
-export const POLL_MS = 1500;
+/** Upload polling: every 1.5 s, giving up after about 10 minutes. */
+export const pollConfig = { intervalMs: 1500, maxPolls: 400 };
 const SETTLED: UploadStatus[] = ["awaiting_confirmation", "ready", "failed"];
 
 export function useDatasets(workspaceId: string, enabled = true) {
@@ -38,18 +39,26 @@ export function useDatasets(workspaceId: string, enabled = true) {
   });
 }
 
-/** Polls until the upload settles (waiting for confirmation, ready or failed). */
+/** Polls until the upload settles; `timedOut` is set if it never does. */
 export function useUpload(workspaceId: string, uploadId: string | null, until = SETTLED) {
   const { api } = useSession();
-  return useQuery({
-    queryKey: ["upload", workspaceId, uploadId],
+  const queryClient = useQueryClient();
+  const queryKey = ["upload", workspaceId, uploadId];
+  const result = useQuery({
+    queryKey,
     queryFn: () => api.getUpload(workspaceId, uploadId ?? ""),
     enabled: uploadId !== null,
     refetchInterval: (query) => {
       const status = (query.state.data as Upload | undefined)?.status;
-      return status && until.includes(status) ? false : POLL_MS;
+      if (status && until.includes(status)) return false;
+      return query.state.dataUpdateCount >= pollConfig.maxPolls ? false : pollConfig.intervalMs;
     },
   });
+  void result.dataUpdatedAt; // re-render on every poll, even when the data is unchanged
+  const count = queryClient.getQueryState(queryKey)?.dataUpdateCount ?? 0;
+  const status = result.data?.status;
+  const timedOut = !!status && !until.includes(status) && count >= pollConfig.maxPolls;
+  return { ...result, timedOut };
 }
 
 export function useConfirmUpload(workspaceId: string, uploadId: string) {

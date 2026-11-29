@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState, type FormEvent } from "react";
-import { useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 
 import { COLUMN_TYPES, type ColumnType, type TableProposal } from "../api";
 import { useConfirmUpload, useDatasets, useUpload, useWorkspace } from "../queries";
@@ -108,7 +108,24 @@ export default function ConfirmSchema() {
     );
   }
 
-  if (submitted && status !== "failed") {
+  if (status === "failed" || upload.timedOut) {
+    return (
+      <Shell workspace={workspace.data}>
+        <div className="flex flex-col items-start gap-3">
+          <p role="alert" className="text-red-700">
+            {status === "failed"
+              ? (upload.data.error ?? "This upload failed.")
+              : "This is taking longer than expected. Refresh the page in a minute to check again."}
+          </p>
+          <Link to={`/w/${id}/upload`} className={buttonClass}>
+            Try another file
+          </Link>
+        </div>
+      </Shell>
+    );
+  }
+
+  if (submitted) {
     return (
       <Shell workspace={workspace.data}>
         <p role="status" className="text-lg">
@@ -118,7 +135,7 @@ export default function ConfirmSchema() {
     );
   }
 
-  if (!table || (status !== "awaiting_confirmation" && status !== "failed")) {
+  if (!table || status !== "awaiting_confirmation") {
     return (
       <Shell workspace={workspace.data}>
         <p role="status">This upload is {status.replace("_", " ")}.</p>

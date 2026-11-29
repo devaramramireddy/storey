@@ -76,7 +76,10 @@ async def create_upload(
 ) -> UploadOut:
     workspace = await session.get_one(Workspace, membership.workspace_id)
     limit = workspace.max_upload_mb * 1024 * 1024
-    declared = int(request.headers.get("content-length") or 0)
+    if "content-length" not in request.headers:
+        # Without it Starlette would buffer the whole body before our limit applies.
+        raise HTTPException(411, "Upload size missing (Content-Length required)")
+    declared = int(request.headers["content-length"])
     if declared > limit + MULTIPART_OVERHEAD:
         raise too_large(workspace.max_upload_mb)  # reject before reading the body
 
@@ -124,8 +127,10 @@ async def create_upload(
         metadata={"filename": filename, "size_bytes": size},
     )
     await session.refresh(upload)
+    created = to_out(upload)
+    await session.commit()  # the worker must be able to see the row
     await queue.enqueue_job("ingest_upload", str(upload.id))
-    return to_out(upload)
+    return created
 
 
 async def get_upload_for(

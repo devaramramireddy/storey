@@ -3,6 +3,9 @@
 Handles what real spreadsheets contain: title rows, merged two-row headers,
 several tables on one sheet, totals rows, serial dates without a date format,
 mixed-type columns, and empty rows and columns.
+
+Sheets are held as sparse grids (only non-empty cells), so a single far-away
+cell can't make us allocate billions of empty cells.
 """
 
 import re
@@ -23,9 +26,20 @@ from storey_privacy.detect import detect_column
 EXCEL_EPOCH = date(1899, 12, 30)
 SERIAL_MIN, SERIAL_MAX = 20_000, 80_000  # 1954-10 to 2119-01
 EXCEL_SERIAL = "excel-serial"
+MAX_CELLS = 5_000_000  # non-empty cells across the workbook
+MAX_SHEET_XML = 600 * 1024 * 1024  # uncompressed worksheet XML, checked before loading
+MAX_MERGE_FILL = 100_000  # cells filled per merged range
+MAX_NAME = 255
 _TOTAL = re.compile(r"^(grand\s+)?(sub)?totals?\b", re.IGNORECASE)
 _DATE_HEADER = re.compile(r"date|day|month|time|\bdt\b", re.IGNORECASE)
 HEADER_STRING_SHARE = 0.6
+TOO_BIG = (
+    "This workbook is too large to read here. Please save the sheet you need as CSV "
+    "and upload that instead."
+)
+
+Row = dict[int, str]  # 0-based column -> text
+Grid = dict[int, Row]  # 0-based row -> row
 
 
 def cell_text(value: Any) -> str | None:
@@ -52,12 +66,8 @@ def serial_to_iso(value: str | None) -> str | None:
     return (EXCEL_EPOCH + timedelta(days=int(float(value)))).isoformat()
 
 
-def _non_empty(row: list[str | None]) -> list[str]:
-    return [v for v in row if v is not None]
-
-
-def _string_share(row: list[str | None]) -> float:
-    values = _non_empty(row)
+def _string_share(row: Row) -> float:
+    values = list(row.values())
     if not values:
         return 0.0
     numeric = sum(1 for v in values if infer_type([v]).type != "string")
@@ -73,14 +83,44 @@ class _Table:
     data_string_share: float = 0.0
 
 
-def _sheet_grid(ws: Any) -> list[list[str | None]]:
-    grid = [[cell_text(v) for v in row] for row in ws.iter_rows(values_only=True)]
+def _check_size(path: Path) -> None:
+    try:
+        with zipfile.ZipFile(path) as z:
+            size = sum(i.file_size for i in z.infolist() if i.filename.startswith("xl/worksheets/"))
+    except zipfile.BadZipFile as exc:
+        raise IngestError(
+            "This Excel file could not be read. It may be damaged or password-protected."
+        ) from exc
+    if size > MAX_SHEET_XML:
+        raise IngestError(TOO_BIG)
+
+
+def load_workbook(path: Path) -> Any:
+    _check_size(path)
+    try:
+        return openpyxl.load_workbook(path, data_only=True)
+    except (zipfile.BadZipFile, InvalidFileException, KeyError, OSError, ValueError) as exc:
+        raise IngestError(
+            "This Excel file could not be read. It may be damaged or password-protected."
+        ) from exc
+
+
+def sheet_grid(ws: Any) -> Grid:
+    """Sparse grid of non-empty cells, with merged ranges filled from their top-left."""
+    grid: Grid = {}
+    for (r, c), cell in ws._cells.items():  # existing cells only; never the full dimension
+        text = cell_text(cell.value)
+        if text is not None:
+            grid.setdefault(r - 1, {})[c - 1] = text
     for merged in ws.merged_cells.ranges:
-        top = grid[merged.min_row - 1][merged.min_col - 1]
+        top = grid.get(merged.min_row - 1, {}).get(merged.min_col - 1)
+        area = (merged.max_row - merged.min_row + 1) * (merged.max_col - merged.min_col + 1)
+        if top is None or area > MAX_MERGE_FILL:
+            continue
         for r in range(merged.min_row - 1, merged.max_row):
+            row = grid.setdefault(r, {})
             for c in range(merged.min_col - 1, merged.max_col):
-                if r < len(grid) and c < len(grid[r]):
-                    grid[r][c] = top
+                row[c] = top
     return grid
 
 
@@ -88,33 +128,30 @@ def _horizontal_merge_rows(ws: Any) -> set[int]:
     return {m.min_row - 1 for m in ws.merged_cells.ranges if m.max_col > m.min_col}
 
 
-def _blocks(grid: list[list[str | None]]) -> list[list[int]]:
+def _blocks(grid: Grid) -> list[list[int]]:
     blocks: list[list[int]] = []
     current: list[int] = []
-    for r, row in enumerate(grid):
-        if _non_empty(row):
-            current.append(r)
-        elif current:
+    for r in sorted(grid):
+        if current and r != current[-1] + 1:
             blocks.append(current)
             current = []
+        current.append(r)
     if current:
         blocks.append(current)
     return blocks
 
 
-def _span(grid: list[list[str | None]], rows: list[int]) -> list[int]:
-    width = max((len(grid[r]) for r in rows), default=0)
-    return [c for c in range(width) if any(c < len(grid[r]) and grid[r][c] for r in rows)]
+def _span(grid: Grid, rows: list[int]) -> list[int]:
+    return sorted({c for r in rows for c in grid[r]})
 
 
-def _tables_in_sheet(ws: Any) -> list[_Table]:
-    grid = _sheet_grid(ws)
+def _tables_in_sheet(ws: Any, grid: Grid) -> list[_Table]:
     band_rows = _horizontal_merge_rows(ws)
     tables: list[_Table] = []
     for block in _blocks(grid):
-        if all(len(_non_empty(grid[r])) <= 1 for r in block):
+        if all(len(grid[r]) <= 1 for r in block):
             continue  # titles and notes
-        while len(_non_empty(grid[block[0]])) <= 1:
+        while len(grid[block[0]]) <= 1:
             block = block[1:]  # leading title rows
         first = grid[block[0]]
         span = _span(grid, block)
@@ -131,41 +168,53 @@ def _tables_in_sheet(ws: Any) -> list[_Table]:
             tables.append(_Table([None] * len(span), [], span, list(block)))
             continue
         header_rows = [block[0]]
-        header = [first[c] if c < len(first) else None for c in span]
+        header: list[str | None] = [first.get(c) for c in span]
         if block[0] in band_rows and len(block) > 1 and _string_share(grid[block[1]]) >= 0.99:
             second = grid[block[1]]
             header_rows.append(block[1])
             combined: list[str | None] = []
             for i, c in enumerate(span):
-                top, bottom = header[i], second[c] if c < len(second) else None
+                top, bottom = header[i], second.get(c)
                 if top and bottom and top != bottom:
                     combined.append(f"{top} / {bottom}")
                 else:
                     combined.append(bottom or top)
             header = combined
         data = [r for r in block if r not in header_rows]
-        tables.append(_Table(header, header_rows, span, data))
-        tables[-1].data_string_share = sum(_string_share(grid[r]) for r in data[:50]) / max(
+        table = _Table(header, header_rows, span, data)
+        table.data_string_share = sum(_string_share(grid[r]) for r in data[:50]) / max(
             1, len(data[:50])
         )
+        tables.append(table)
     return tables
 
 
+def _serial_dates(values: list[str | None], header: str, type_: str) -> bool:
+    if type_ not in ("integer", "decimal"):
+        return False
+    present = [float(v) for v in values if v is not None]
+    return (
+        bool(present)
+        and bool(_DATE_HEADER.search(header))
+        and min(present) >= SERIAL_MIN
+        and max(present) <= SERIAL_MAX
+    )
+
+
 def _proposal(
-    ws_title: str, grid: list[list[str | None]], table: _Table, key: str, label: str
+    ws_title: str, grid: Grid, table: _Table, key: str, label: str
 ) -> TableProposal | None:
     rows = list(table.rows)
     excluded: list[int] = []
     while rows:
-        first_value = next((v for v in grid[rows[-1]] if v), "")
+        last = grid[rows[-1]]
+        first_value = last[min(last)] if last else ""
         if _TOTAL.match(first_value):
             excluded.append(rows.pop())
         else:
             break
     columns = [
-        c
-        for i, c in enumerate(table.columns)
-        if table.header[i] or any(c < len(grid[r]) and grid[r][c] for r in rows)
+        c for i, c in enumerate(table.columns) if table.header[i] or any(c in grid[r] for r in rows)
     ]
     if not rows or not columns:
         return None
@@ -174,24 +223,10 @@ def _proposal(
     sample_rows = rows[:SAMPLE_ROWS]
     proposals: list[ColumnProposal] = []
     for name, original, c in zip(names, header, columns, strict=True):
-        values = [grid[r][c] if c < len(grid[r]) else None for r in sample_rows]
+        values = [grid[r].get(c) for r in sample_rows]
         result = infer_type(values)
         fmt, warnings, sample = result.format, list(result.warnings), values[:SHOWN_SAMPLES]
-        present = (
-            [float(v) for v in values if v is not None]
-            if result.type
-            in (
-                "integer",
-                "decimal",
-            )
-            else []
-        )
-        if (
-            present
-            and _DATE_HEADER.search(original or name)
-            and min(present) >= SERIAL_MIN
-            and max(present) <= SERIAL_MAX
-        ):
+        if _serial_dates(values, original or name, result.type):
             result.type, fmt = "date", EXCEL_SERIAL
             warnings.append("Looks like Excel serial dates: converted to dates")
             sample = [serial_to_iso(v) for v in sample]
@@ -199,7 +234,7 @@ def _proposal(
         proposals.append(
             ColumnProposal(
                 name=name,
-                original_name=original or "",
+                original_name=(original or "")[:MAX_NAME],
                 type=result.type,
                 nullable=any(v is None for v in values),
                 sample=sample,
@@ -210,6 +245,9 @@ def _proposal(
                 quasi_identifier=detection.quasi_identifier,
             )
         )
+    first_row, last_row = rows[0], rows[-1]
+    kept = set(rows)
+    skipped = [r + 1 for r in range(first_row, last_row + 1) if r not in kept]
     return TableProposal(
         key=key,
         label=label,
@@ -217,24 +255,31 @@ def _proposal(
         columns=proposals,
         row_count=len(rows),
         header_rows=[r + 1 for r in table.header_rows],
-        first_data_row=rows[0] + 1,
-        last_data_row=rows[-1] + 1,
+        first_data_row=first_row + 1,
+        last_data_row=last_row + 1,
         column_indexes=[c + 1 for c in columns],
         excluded_rows=sorted(r + 1 for r in excluded),
+        skipped_rows=skipped,
     )
 
 
+def _grids(wb: Any) -> list[tuple[Any, Grid]]:
+    grids = []
+    total = 0
+    for ws in wb.worksheets:
+        grid = sheet_grid(ws)
+        total += sum(len(row) for row in grid.values())
+        if total > MAX_CELLS:
+            raise IngestError(TOO_BIG)
+        grids.append((ws, grid))
+    return grids
+
+
 def propose_excel(path: Path) -> list[TableProposal]:
-    try:
-        wb = openpyxl.load_workbook(path, data_only=True)
-    except (zipfile.BadZipFile, InvalidFileException, KeyError, OSError, ValueError) as exc:
-        raise IngestError(
-            "This Excel file could not be read. It may be damaged or password-protected."
-        ) from exc
+    wb = load_workbook(path)
     proposals: list[TableProposal] = []
-    for si, ws in enumerate(wb.worksheets, start=1):
-        grid = _sheet_grid(ws)
-        tables = _tables_in_sheet(ws)
+    for si, (ws, grid) in enumerate(_grids(wb), start=1):
+        tables = _tables_in_sheet(ws, grid)
         for ti, table in enumerate(tables, start=1):
             label = ws.title if len(tables) == 1 else f"{ws.title} (table {ti})"
             proposal = _proposal(ws.title, grid, table, f"sheet{si}-table{ti}", label)
@@ -243,3 +288,20 @@ def propose_excel(path: Path) -> list[TableProposal]:
     if not proposals:
         raise IngestError("No tables were found in this workbook.")
     return proposals
+
+
+def table_rows(path: Path, table: TableProposal) -> list[list[str | None]]:
+    """The exact data rows the proposal described, read the same way (ING-4)."""
+    wb = load_workbook(path)
+    try:
+        ws = wb[table.sheet or ""]
+    except KeyError as exc:
+        raise IngestError("The sheet in this workbook has changed. Upload it again.") from exc
+    grid = sheet_grid(ws)
+    skip = set(table.excluded_rows) | set(table.skipped_rows)
+    columns = [c - 1 for c in table.column_indexes]
+    return [
+        [grid.get(r - 1, {}).get(c) for c in columns]
+        for r in range(table.first_data_row, table.last_data_row + 1)
+        if r not in skip
+    ]

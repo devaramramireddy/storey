@@ -61,7 +61,12 @@ export default function UploadPage() {
   if (workspace.isPending) return <Loading />;
   if (workspace.isError) return <ErrorScreen error={workspace.error} />;
 
-  const failed = upload.data?.status === "failed" ? upload.data.error : null;
+  const failed =
+    upload.data?.status === "failed"
+      ? upload.data.error
+      : upload.timedOut
+        ? "This is taking longer than expected. Refresh the page in a minute to check again."
+        : null;
   const busy = progress !== null && !failed && !error;
 
   return (

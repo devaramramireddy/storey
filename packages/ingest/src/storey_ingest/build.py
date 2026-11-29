@@ -5,10 +5,9 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
-import openpyxl
 import polars as pl
 
-from storey_ingest.excel import EXCEL_SERIAL, cell_text
+from storey_ingest.excel import EXCEL_SERIAL, table_rows
 from storey_ingest.propose import iter_delimited, text_encoding
 from storey_ingest.schema import ColumnType, FileFormat, TableProposal
 
@@ -41,13 +40,16 @@ class BuildResult:
 def _text_frame_delimited(path: Path, sep: str, positions: list[int]) -> pl.DataFrame:
     encoding = text_encoding(path)
     if encoding == "utf-8-sig":
+        width = len(next(iter_delimited(path, sep, encoding), []))
         df = pl.read_csv(
             path,
             separator=sep,
             has_header=False,
             skip_rows=1,
-            infer_schema=False,
+            # An explicit schema fixes the width; otherwise Polars takes it from the first row.
+            schema={f"column_{i}": pl.String for i in range(max(width, max(positions) + 1))},
             truncate_ragged_lines=True,
+            missing_columns="insert",
         )
         df = df.select([pl.col(f"column_{p}") for p in positions])
         return df.rename({f"column_{p}": f"c{p}" for p in positions})
@@ -58,23 +60,8 @@ def _text_frame_delimited(path: Path, sep: str, positions: list[int]) -> pl.Data
 
 
 def _text_frame_excel(path: Path, table: TableProposal, positions: list[int]) -> pl.DataFrame:
-    wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
-    try:
-        ws = wb[table.sheet or ""]
-        columns = [table.column_indexes[p] - 1 for p in positions]
-        excluded = set(table.excluded_rows)
-        data = []
-        for r, row in enumerate(
-            ws.iter_rows(
-                min_row=table.first_data_row, max_row=table.last_data_row, values_only=True
-            ),
-            start=table.first_data_row,
-        ):
-            if r in excluded:
-                continue
-            data.append([cell_text(row[c]) if c < len(row) else None for c in columns])
-    finally:
-        wb.close()
+    rows = table_rows(path, table)
+    data = [[row[p] for p in positions] for row in rows]
     return pl.DataFrame(data, schema=[f"c{p}" for p in positions], orient="row")
 
 

@@ -40,7 +40,7 @@ def columns_from_rows(
     for i, name in enumerate(names):
         values = [row[i] if i < len(row) else None for row in rows]
         result = infer_type(values)
-        original = (header[i] or "").strip()
+        original = (header[i] or "").strip()[:255]
         detection = detect_column(original or name, values)
         columns.append(
             ColumnProposal(
@@ -119,7 +119,7 @@ def propose_parquet(path: Path) -> TableProposal:
         columns.append(
             ColumnProposal(
                 name=name,
-                original_name=raw_name,
+                original_name=raw_name[:255],
                 type=_parquet_type(schema[raw_name]),
                 nullable=True,
                 sample=values[:SHOWN_SAMPLES],

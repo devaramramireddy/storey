@@ -143,10 +143,10 @@ async def test_unexpected_error_fails_gracefully(
 ) -> None:
     import storey_worker.jobs as jobs
 
-    def boom(*args: Any) -> None:
+    def boom(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("internal detail")
 
-    monkeypatch.setattr(jobs, "_propose_sync", boom)
+    monkeypatch.setattr(jobs, "run_isolated", boom)
     upload = await make_upload(ctx, session, b"a\n1\n")
     await ingest_upload(ctx, str(upload.id))
     upload = await reload(session, upload)
@@ -357,3 +357,89 @@ async def test_removed_column_is_redetected_when_it_returns(
     await build(ctx, session, LEADS, like=dataset)
     cols = await dataset_columns(session, dataset)
     assert (cols["email"].classification, cols["email"].source) == ("confidential", "detected")
+
+
+# --- robustness (M1.1 review) ----------------------------------------------
+
+
+async def test_ingest_is_a_no_op_unless_pending(ctx: dict[str, Any], session: AsyncSession) -> None:
+    upload = await make_upload(ctx, session, b"a\n1\n")
+    upload.status = "failed"
+    await session.flush()
+    await ingest_upload(ctx, str(upload.id))
+    assert (await reload(session, upload)).status == "failed"
+
+
+async def test_missing_upload_is_retried(ctx: dict[str, Any]) -> None:
+    from arq.worker import Retry
+
+    with pytest.raises(Retry):
+        await ingest_upload({**ctx, "job_try": 1}, str(uuid.uuid4()))
+
+
+async def test_cancelled_job_marks_failed_and_reraises(
+    ctx: dict[str, Any], session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    import storey_worker.jobs as jobs
+
+    def cancelled(*args: Any, **kwargs: Any) -> None:
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(jobs, "run_isolated", cancelled)
+    upload = await make_upload(ctx, session, b"a\n1\n")
+    with pytest.raises(asyncio.CancelledError):
+        await ingest_upload(ctx, str(upload.id))
+    upload = await reload(session, upload)
+    assert upload.status == "failed"
+
+
+async def test_failure_after_parquet_cleans_up(
+    ctx: dict[str, Any], session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import storey_api.audit as audit_module
+
+    upload = await make_upload(ctx, session, b"a\n1\n")
+    await ingest_upload(ctx, str(upload.id))
+    upload = await reload(session, upload)
+    dataset = await confirm(session, upload)
+    dataset_id = dataset.id
+
+    async def broken(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("db write failed")
+
+    monkeypatch.setattr(audit_module, "record", broken)
+    await build_snapshot(ctx, str(upload.id))
+    upload = await reload(session, upload)
+    assert upload.status == "failed"
+    assert list(Path(ctx["storage"].root).rglob("*.parquet")) == []
+    session.expunge_all()
+    assert await session.get(Dataset, dataset_id) is None  # empty dataset frees its name
+
+
+async def test_build_is_a_no_op_unless_building(ctx: dict[str, Any], session: AsyncSession) -> None:
+    upload = await make_upload(ctx, session, b"a\n1\n")
+    await ingest_upload(ctx, str(upload.id))
+    await build_snapshot(ctx, str(upload.id))
+    assert (await reload(session, upload)).status == "awaiting_confirmation"
+
+
+async def test_sweep_fails_stuck_uploads(ctx: dict[str, Any], session: AsyncSession) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import update
+
+    from storey_worker.jobs import sweep_stuck_uploads
+
+    stuck = await make_upload(ctx, session, b"a\n1\n")
+    fresh = await make_upload(ctx, session, b"a\n1\n")
+    old = datetime.now(UTC) - timedelta(hours=1)
+    await session.execute(
+        update(Upload).where(Upload.id == stuck.id).values(status="processing", updated_at=old)
+    )
+    await session.execute(update(Upload).where(Upload.id == fresh.id).values(status="processing"))
+    await session.flush()
+    await sweep_stuck_uploads(ctx)
+    assert (await reload(session, stuck)).status == "failed"
+    assert (await reload(session, fresh)).status == "processing"

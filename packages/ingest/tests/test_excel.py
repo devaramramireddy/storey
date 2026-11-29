@@ -103,3 +103,46 @@ def test_excel_proposal_carries_quasi_identifier() -> None:
     assert nationality.quasi_identifier is True
     leads = next(t for t in tables if t.sheet == "Leads")
     assert next(c for c in leads.columns if c.name == "phone").pii_type == "phone"
+
+
+def test_inflated_sheet_dimensions_are_cheap(tmp_path: Path) -> None:
+    """Review C1: one far-away cell must not make us allocate a dense grid."""
+    import time
+
+    path = tmp_path / "inflated.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.worksheets[0]
+    ws.append(["city", "units"])
+    ws.append(["Dubai", 5])
+    ws.cell(row=200_000, column=2000, value="x")
+    wb.save(path)
+    started = time.monotonic()
+    tables = propose_excel(path)
+    assert time.monotonic() - started < 10
+    assert [c.name for c in tables[0].columns] == ["city", "units"]
+    assert tables[0].row_count == 1
+
+
+def test_too_many_cells_rejected_with_advice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import storey_ingest.excel as excel
+
+    monkeypatch.setattr(excel, "MAX_CELLS", 10)
+    path = tmp_path / "big.xlsx"
+    wb = openpyxl.Workbook()
+    for i in range(10):
+        wb.worksheets[0].append([f"a{i}", i])
+    wb.save(path)
+    with pytest.raises(IngestError, match="save the sheet you need as CSV"):
+        propose_excel(path)
+
+
+def test_long_header_kept_within_255_characters(tmp_path: Path) -> None:
+    path = tmp_path / "long.xlsx"
+    wb = openpyxl.Workbook()
+    wb.worksheets[0].append(["h" * 300, "b"])
+    wb.worksheets[0].append(["x", "y"])
+    wb.save(path)
+    [table] = propose_excel(path)
+    assert len(table.columns[0].original_name) == 255
