@@ -2,18 +2,19 @@
 name = "storey"
 version = "0.0.0"
 requires-python = ">=3.12"
-dependencies = ["storey-api", "storey-worker", "storey-ingest"]
+dependencies = ["storey-api", "storey-worker", "storey-ingest", "storey-privacy"]
 
 [tool.uv.sources]
 storey-api = { workspace = true }
 storey-worker = { workspace = true }
 storey-ingest = { workspace = true }
+storey-privacy = { workspace = true }
 
 [tool.uv]
 package = false
 
 [tool.uv.workspace]
-members = ["apps/api", "apps/worker", "packages/ingest"]
+members = ["apps/api", "apps/worker", "packages/ingest", "packages/privacy"]
 
 [dependency-groups]
 dev = [
@@ -38,7 +39,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF", "SIM", "PTH"]
 ignore = []
 
 [tool.ruff.lint.isort]
-known-first-party = ["storey_api", "storey_worker", "storey_ingest"]
+known-first-party = ["storey_api", "storey_worker", "storey_ingest", "storey_privacy"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101", "S105", "S106", "S107", "ASYNC240", "F811"]
@@ -52,7 +53,7 @@ known-first-party = ["storey_api", "storey_worker", "storey_ingest"]
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
-mypy_path = ["apps/api/src", "apps/worker/src", "packages/ingest/src", "apps/api/tests", "scripts", "samples/real-estate"]
+mypy_path = ["apps/api/src", "apps/worker/src", "packages/ingest/src", "packages/privacy/src", "apps/api/tests", "scripts", "samples/real-estate"]
 explicit_package_bases = true
 
 [tool.pytest.ini_options]
@@ -62,4 +63,4 @@ asyncio_default_test_loop_scope = "session"
 addopts = "--import-mode=importlib -m 'not slow'"
 markers = ["slow: performance tests, run with `pytest -m slow`"]
 pythonpath = ["apps/api/tests", "samples/real-estate", "scripts"]
-testpaths = ["apps/api/tests", "apps/worker/tests", "packages/ingest/tests", "samples/real-estate", "scripts"]
+testpaths = ["apps/api/tests", "apps/worker/tests", "packages/ingest/tests", "packages/privacy/tests", "samples/real-estate", "scripts"]

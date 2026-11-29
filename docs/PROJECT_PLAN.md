@@ -2,7 +2,7 @@
 
 *Your data, beautifully told. Just ask.*
 
-Version 1.2, 29 Nov 2026 (1.1: Valkey and asyncpg, ADR 0009; 1.2: licence policy scope, ADR 0011). Owner: Rami. Domain: storey.ae
+Version 1.3, 29 Nov 2026 (1.1: Valkey and asyncpg, ADR 0009; 1.2: licence policy scope, ADR 0011; 1.3: PII detection approach, ADR 0014). Owner: Rami. Domain: storey.ae
 
 This is the source of truth for what we are building and why. Architecture decisions live in `docs/adr/`. When a decision here changes, update this file and add an ADR.
 
@@ -244,7 +244,7 @@ Keycloak: identity (OIDC)
 | Backend | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2 (async, asyncpg driver), Alembic |
 | Data | DuckDB, Parquet, Polars, PyArrow, SQLGlot |
 | Formula | Lark |
-| PII detection | Microsoft Presidio |
+| PII detection | Rules with validation for tabular columns (ADR 0014); Microsoft Presidio for free text and chat output (M2) |
 | Jobs | Valkey (BSD fork of Redis, see ADR 0009) and Arq |
 | Metadata DB | PostgreSQL 16 |
 | Identity | Keycloak (OIDC) |

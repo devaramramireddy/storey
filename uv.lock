@@ -11,6 +11,7 @@ members = [
     "storey",
     "storey-api",
     "storey-ingest",
+    "storey-privacy",
     "storey-worker",
 ]
 
@@ -1493,6 +1494,15 @@ wheels = [
 ]
 
 [[package]]
+name = "phonenumbers"
+version = "9.0.44"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ca/8e/ba0442ff8d93cc667c971fb592f5414a562481ff9d86855802719cbe7c00/phonenumbers-9.0.44.tar.gz", hash = "sha256:91f44c4085afcb86418b6339502a0957cd643238fad23dee314ea2008c0eaaa4", size = 2314610, upload-time = "2026-11-20T14:25:04.818Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d2/90/84558cf9f1be59a04f3e76788d65e2c68c980ac0895ec9438fae2ebf2c6c/phonenumbers-9.0.44-py2.py3-none-any.whl", hash = "sha256:8fddbbf98e6b7c4be02f96c132df6b9b1ff6a6976e6a338155bc79c04e5a509e", size = 2596212, upload-time = "2026-11-20T14:24:55.296Z" },
+]
+
+[[package]]
 name = "pip"
 version = "26.3"
 source = { registry = "https://pypi.org/simple" }
@@ -2114,6 +2124,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "storey-api" },
     { name = "storey-ingest" },
+    { name = "storey-privacy" },
     { name = "storey-worker" },
 ]
 
@@ -2135,6 +2146,7 @@ dev = [
 requires-dist = [
     { name = "storey-api", editable = "apps/api" },
     { name = "storey-ingest", editable = "packages/ingest" },
+    { name = "storey-privacy", editable = "packages/privacy" },
     { name = "storey-worker", editable = "apps/worker" },
 ]
 
@@ -2203,6 +2215,17 @@ requires-dist = [
     { name = "openpyxl", specifier = ">=3.1" },
     { name = "polars", specifier = ">=1.20" },
 ]
+
+[[package]]
+name = "storey-privacy"
+version = "0.0.0"
+source = { editable = "packages/privacy" }
+dependencies = [
+    { name = "phonenumbers" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "phonenumbers", specifier = ">=8.13" }]
 
 [[package]]
 name = "storey-worker"
