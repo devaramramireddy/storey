@@ -13,6 +13,7 @@ members = [
     "storey-formula",
     "storey-ingest",
     "storey-privacy",
+    "storey-semantic",
     "storey-worker",
 ]
 
@@ -2160,6 +2161,7 @@ dependencies = [
     { name = "storey-formula" },
     { name = "storey-ingest" },
     { name = "storey-privacy" },
+    { name = "storey-semantic" },
     { name = "storey-worker" },
 ]
 
@@ -2184,6 +2186,7 @@ requires-dist = [
     { name = "storey-formula", editable = "packages/formula" },
     { name = "storey-ingest", editable = "packages/ingest" },
     { name = "storey-privacy", editable = "packages/privacy" },
+    { name = "storey-semantic", editable = "packages/semantic" },
     { name = "storey-worker", editable = "apps/worker" },
 ]
 
@@ -2283,6 +2286,23 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "phonenumbers", specifier = ">=8.13" }]
+
+[[package]]
+name = "storey-semantic"
+version = "0.0.0"
+source = { editable = "packages/semantic" }
+dependencies = [
+    { name = "duckdb" },
+    { name = "sqlglot" },
+    { name = "storey-formula" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "duckdb", specifier = ">=1.2" },
+    { name = "sqlglot", specifier = ">=26" },
+    { name = "storey-formula", editable = "packages/formula" },
+]
 
 [[package]]
 name = "storey-worker"

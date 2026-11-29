@@ -2,7 +2,7 @@
 name = "storey"
 version = "0.0.0"
 requires-python = ">=3.12"
-dependencies = ["storey-api", "storey-worker", "storey-ingest", "storey-privacy", "storey-formula"]
+dependencies = ["storey-api", "storey-worker", "storey-ingest", "storey-privacy", "storey-formula", "storey-semantic"]
 
 [tool.uv.sources]
 storey-api = { workspace = true }
@@ -10,12 +10,13 @@ storey-worker = { workspace = true }
 storey-ingest = { workspace = true }
 storey-privacy = { workspace = true }
 storey-formula = { workspace = true }
+storey-semantic = { workspace = true }
 
 [tool.uv]
 package = false
 
 [tool.uv.workspace]
-members = ["apps/api", "apps/worker", "packages/ingest", "packages/privacy", "packages/formula"]
+members = ["apps/api", "apps/worker", "packages/ingest", "packages/privacy", "packages/formula", "packages/semantic"]
 
 [dependency-groups]
 dev = [
@@ -41,10 +42,10 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF", "SIM", "PTH"]
 ignore = []
 
 [tool.ruff.lint.isort]
-known-first-party = ["storey_api", "storey_worker", "storey_ingest", "storey_privacy", "storey_formula"]
+known-first-party = ["storey_api", "storey_worker", "storey_ingest", "storey_privacy", "storey_formula", "storey_semantic"]
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/**" = ["S101", "S105", "S106", "S107", "ASYNC240", "F811"]
+"**/tests/**" = ["S101", "S105", "S106", "S107", "S608", "ASYNC240", "F811"]
 "samples/**/test_*.py" = ["S101"]
 "scripts/test_*.py" = ["S101"]
 "scripts/check_licences.py" = ["S603", "S607"]
@@ -56,7 +57,7 @@ known-first-party = ["storey_api", "storey_worker", "storey_ingest", "storey_pri
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
-mypy_path = ["apps/api/src", "apps/worker/src", "packages/ingest/src", "packages/privacy/src", "packages/formula/src", "apps/api/tests", "scripts", "samples/real-estate", "packages/ingest/tests"]
+mypy_path = ["apps/api/src", "apps/worker/src", "packages/ingest/src", "packages/privacy/src", "packages/formula/src", "packages/semantic/src", "apps/api/tests", "scripts", "samples/real-estate", "packages/ingest/tests"]
 explicit_package_bases = true
 
 [tool.pytest.ini_options]
@@ -66,4 +67,4 @@ asyncio_default_test_loop_scope = "session"
 addopts = "--import-mode=importlib -m 'not slow'"
 markers = ["slow: performance tests, run with `pytest -m slow`"]
 pythonpath = ["apps/api/tests", "samples/real-estate", "scripts", "packages/ingest/tests"]
-testpaths = ["apps/api/tests", "apps/worker/tests", "packages/ingest/tests", "packages/privacy/tests", "packages/formula/tests", "samples/real-estate", "scripts"]
+testpaths = ["apps/api/tests", "apps/worker/tests", "packages/ingest/tests", "packages/privacy/tests", "packages/formula/tests", "packages/semantic/tests", "samples/real-estate", "scripts"]

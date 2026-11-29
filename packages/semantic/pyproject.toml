@@ -1,0 +1,20 @@
+[project]
+name = "storey-semantic"
+version = "0.0.0"
+description = "Semantic model, query compiler (SQLGlot) and sandboxed DuckDB executor. The only path to data."
+requires-python = ">=3.12"
+dependencies = [
+  "storey-formula",
+  "sqlglot>=26",
+  "duckdb>=1.2",
+]
+
+[tool.uv.sources]
+storey-formula = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/storey_semantic"]

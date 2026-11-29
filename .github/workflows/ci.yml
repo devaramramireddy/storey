@@ -38,7 +38,7 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy apps packages samples scripts
-      - run: uv run pytest --cov=storey_api --cov=storey_worker --cov=storey_ingest --cov=storey_privacy --cov=storey_formula --cov-fail-under=80
+      - run: uv run pytest --cov=storey_api --cov=storey_worker --cov=storey_ingest --cov=storey_privacy --cov=storey_formula --cov=storey_semantic --cov-fail-under=80
       - name: Performance tests (§8.4)
         run: uv run pytest -m slow -o addopts="--import-mode=importlib" -s
 
