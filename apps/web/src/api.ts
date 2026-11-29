@@ -140,6 +140,80 @@ function parseJson(text: string): unknown {
   }
 }
 
+export type FieldType = "number" | "string" | "boolean" | "date" | "datetime";
+export type MeasureFormat = "number" | "currency" | "percent";
+
+export interface ModelMeasure {
+  id: string;
+  dataset_id: string;
+  name: string;
+  formula: string;
+  description: string;
+  format: MeasureFormat;
+  decimals: number;
+  currency: string | null;
+  version: number;
+  certified: boolean;
+}
+
+export interface ModelDataset {
+  id: string;
+  name: string;
+  columns: { name: string; type: FieldType; classification: Level }[];
+  calculated: { id: string; name: string; formula: string; type: FieldType }[];
+  measures: ModelMeasure[];
+  errors: string[];
+}
+
+export interface ModelRelationship {
+  id: string;
+  from_dataset_id: string;
+  from_column: string;
+  to_dataset_id: string;
+  to_column: string;
+  cardinality: "many_to_one" | "one_to_one";
+}
+
+export interface SemanticModel {
+  datasets: ModelDataset[];
+  relationships: ModelRelationship[];
+  functions: { name: string; description: string }[];
+}
+
+export interface FormulaCheck {
+  ok: boolean;
+  kind: "column" | "measure" | null;
+  type: FieldType | null;
+  error: { message: string; start: number; end: number } | null;
+}
+
+export interface QueryResult {
+  columns: string[];
+  rows: (string | number | boolean | null)[][];
+  truncated?: boolean;
+}
+
+export interface MeasureBody {
+  dataset_id: string;
+  name: string;
+  formula: string;
+  description: string;
+  format: MeasureFormat;
+  decimals: number;
+  currency: string | null;
+}
+
+export type RelationshipBody = Omit<ModelRelationship, "id">;
+
+export interface SemanticQueryBody {
+  dataset_id: string;
+  measures?: string[];
+  dimensions?: { field: string; grain?: "day" | "week" | "month" | "quarter" | "year" }[];
+  filters?: { field: string; op: string; values: (string | number | boolean)[] }[];
+  sort?: [string, "asc" | "desc"][];
+  limit?: number;
+}
+
 export interface Api {
   fetchMe(): Promise<Me>;
   fetchWorkspace(id: string): Promise<Workspace>;
@@ -160,7 +234,27 @@ export interface Api {
     body: ClassifyBody,
   ): Promise<ClassifiedColumn>;
   markReviewed(workspaceId: string, datasetId: string): Promise<DatasetDetail>;
+  getModel(workspaceId: string): Promise<SemanticModel>;
+  checkFormula(workspaceId: string, datasetId: string, formula: string): Promise<FormulaCheck>;
+  previewFormula(
+    workspaceId: string,
+    datasetId: string,
+    formula: string,
+  ): Promise<QueryResult & { kind: "column" | "measure" }>;
+  createMeasure(workspaceId: string, body: MeasureBody): Promise<ModelMeasure>;
+  deleteMeasure(workspaceId: string, measureId: string): Promise<void>;
+  createCalculated(
+    workspaceId: string,
+    datasetId: string,
+    body: { name: string; formula: string },
+  ): Promise<unknown>;
+  deleteCalculated(workspaceId: string, datasetId: string, fieldId: string): Promise<void>;
+  createRelationship(workspaceId: string, body: RelationshipBody): Promise<ModelRelationship>;
+  deleteRelationship(workspaceId: string, relationshipId: string): Promise<void>;
+  runQuery(workspaceId: string, body: SemanticQueryBody): Promise<QueryResult>;
 }
+
+const wsPath = (ws: string) => `/workspaces/${encodeURIComponent(ws)}`;
 
 export function createApi(baseUrl: string, getToken: () => Promise<string | null>): Api {
   async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -181,6 +275,46 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     createWorkspace: (name) =>
       request<Workspace>("/workspaces", { method: "POST", body: JSON.stringify({ name }) }),
     listDatasets: (ws) => request<Dataset[]>(`/workspaces/${encodeURIComponent(ws)}/datasets`),
+    getModel: (ws) => request<SemanticModel>(`${wsPath(ws)}/model`),
+    checkFormula: (ws, datasetId, formula) =>
+      request<FormulaCheck>(`${wsPath(ws)}/formulas/check`, {
+        method: "POST",
+        body: JSON.stringify({ dataset_id: datasetId, formula }),
+      }),
+    previewFormula: (ws, datasetId, formula) =>
+      request(`${wsPath(ws)}/formulas/preview`, {
+        method: "POST",
+        body: JSON.stringify({ dataset_id: datasetId, formula }),
+      }),
+    createMeasure: (ws, body) =>
+      request<ModelMeasure>(`${wsPath(ws)}/measures`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    deleteMeasure: async (ws, id) => {
+      await request(`${wsPath(ws)}/measures/${encodeURIComponent(id)}`, { method: "DELETE" });
+    },
+    createCalculated: (ws, datasetId, body) =>
+      request(`${wsPath(ws)}/datasets/${encodeURIComponent(datasetId)}/calculated-fields`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    deleteCalculated: async (ws, datasetId, id) => {
+      await request(
+        `${wsPath(ws)}/datasets/${encodeURIComponent(datasetId)}/calculated-fields/${encodeURIComponent(id)}`,
+        { method: "DELETE" },
+      );
+    },
+    createRelationship: (ws, body) =>
+      request<ModelRelationship>(`${wsPath(ws)}/relationships`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    deleteRelationship: async (ws, id) => {
+      await request(`${wsPath(ws)}/relationships/${encodeURIComponent(id)}`, { method: "DELETE" });
+    },
+    runQuery: (ws, body) =>
+      request<QueryResult>(`${wsPath(ws)}/query`, { method: "POST", body: JSON.stringify(body) }),
     getDataset: (ws, id) =>
       request<DatasetDetail>(
         `/workspaces/${encodeURIComponent(ws)}/datasets/${encodeURIComponent(id)}`,

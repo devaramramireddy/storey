@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router";
 import { useDatasets, useWorkspace } from "../queries";
 import { canEdit, canReadData } from "../permissions";
 import { Shell } from "./Shell";
-import { buttonClass, ErrorScreen, Loading } from "./ui";
+import { buttonClass, ErrorScreen, Loading, secondaryButtonClass } from "./ui";
 
 const formatRows = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "row" : "rows"}`;
 const formatDate = (iso: string) =>
@@ -27,11 +27,16 @@ export default function Home() {
             <h2 id="datasets-heading" className="text-xl font-semibold">
               Datasets
             </h2>
-            {canEdit(ws) && (
-              <Link to={`/w/${ws.id}/upload`} className={buttonClass}>
-                Upload data
+            <div className="flex gap-2">
+              <Link to={`/w/${ws.id}/model`} className={secondaryButtonClass}>
+                Model
               </Link>
-            )}
+              {canEdit(ws) && (
+                <Link to={`/w/${ws.id}/upload`} className={buttonClass}>
+                  Upload data
+                </Link>
+              )}
+            </div>
           </div>
           {datasets.isPending && <p role="status">Loading datasets…</p>}
           {datasets.isError && <p role="alert">We could not load your datasets.</p>}

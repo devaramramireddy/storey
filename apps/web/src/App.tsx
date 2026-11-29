@@ -8,6 +8,7 @@ import CreateWorkspace from "./pages/CreateWorkspace";
 import DatasetPage from "./pages/DatasetPage";
 import Home from "./pages/Home";
 import Landing from "./pages/Landing";
+import ModelPage from "./pages/Model";
 import Start from "./pages/Start";
 import UploadPage from "./pages/Upload";
 import { Loading } from "./pages/ui";
@@ -71,6 +72,14 @@ export default function App({ auth, apiBaseUrl }: { auth: AuthClient; apiBaseUrl
           element={
             <SignedIn>
               <DatasetPage />
+            </SignedIn>
+          }
+        />
+        <Route
+          path="/w/:id/model"
+          element={
+            <SignedIn>
+              <ModelPage />
             </SignedIn>
           }
         />

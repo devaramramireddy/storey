@@ -1,6 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import type { ClassifyBody, ConfirmBody, Upload, UploadStatus } from "./api";
+import type {
+  ClassifyBody,
+  ConfirmBody,
+  MeasureBody,
+  RelationshipBody,
+  Upload,
+  UploadStatus,
+} from "./api";
 
 import { useSession } from "./session-context";
 
@@ -104,4 +111,47 @@ export function useMarkReviewed(workspaceId: string, datasetId: string) {
       return queryClient.invalidateQueries({ queryKey: ["datasets", workspaceId] });
     },
   });
+}
+
+export function useModel(workspaceId: string, enabled = true) {
+  const { api } = useSession();
+  return useQuery({
+    queryKey: ["model", workspaceId],
+    queryFn: () => api.getModel(workspaceId),
+    enabled,
+  });
+}
+
+function useModelMutation<T>(workspaceId: string, fn: (vars: T) => Promise<unknown>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["model", workspaceId] }),
+  });
+}
+
+export function useModelActions(workspaceId: string) {
+  const { api } = useSession();
+  return {
+    createMeasure: useModelMutation(workspaceId, (b: MeasureBody) =>
+      api.createMeasure(workspaceId, b),
+    ),
+    deleteMeasure: useModelMutation(workspaceId, (id: string) =>
+      api.deleteMeasure(workspaceId, id),
+    ),
+    createCalculated: useModelMutation(
+      workspaceId,
+      (v: { datasetId: string; name: string; formula: string }) =>
+        api.createCalculated(workspaceId, v.datasetId, { name: v.name, formula: v.formula }),
+    ),
+    deleteCalculated: useModelMutation(workspaceId, (v: { datasetId: string; id: string }) =>
+      api.deleteCalculated(workspaceId, v.datasetId, v.id),
+    ),
+    createRelationship: useModelMutation(workspaceId, (b: RelationshipBody) =>
+      api.createRelationship(workspaceId, b),
+    ),
+    deleteRelationship: useModelMutation(workspaceId, (id: string) =>
+      api.deleteRelationship(workspaceId, id),
+    ),
+  };
 }
