@@ -71,6 +71,8 @@ services:
     environment:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?set in .env}
       LITELLM_TELEMETRY: "False"
+      # Optional dev-only cloud route. Leave empty to use Ollama with no API spend.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     ports: ["127.0.0.1:4000:4000"]
     volumes:
       - ../litellm/config.yaml:/app/config.yaml:ro
@@ -95,7 +97,7 @@ services:
       STOREY_OIDC_JWKS_URL: http://keycloak:8080/realms/storey/protocol/openid-connect/certs
       STOREY_LITELLM_URL: http://litellm:4000/v1
       STOREY_LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?set in .env}
-      STOREY_CHAT_MODEL: local-small
+      STOREY_CHAT_MODEL: ${STOREY_CHAT_MODEL:-local-small}
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       postgres: { condition: service_healthy }

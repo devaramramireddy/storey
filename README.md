@@ -27,6 +27,17 @@ ollama serve
 ollama pull llama3.2:3b
 ```
 
+`local-small` is the default and makes no paid API calls. To compare answer quality with the
+optional low-cost OpenAI route, create a restricted project key, put it only in your untracked
+`.env`, and change the model:
+
+```dotenv
+OPENAI_API_KEY=your-new-key
+STOREY_CHAT_MODEL=openai-test-small
+```
+
+Restart `make dev` after switching. Never commit or paste a real API key into source or chat.
+
 | Service | URL |
 |---|---|
 | Web app | http://localhost:5173 |

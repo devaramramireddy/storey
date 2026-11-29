@@ -1,10 +1,17 @@
-# LiteLLM gateway (dev). No cloud provider keys here: workspaces add providers in M2 (LLM-2, LLM-3).
-# One local route exercises the on-prem path through Ollama on the host (PROJECT_PLAN §11).
+# LiteLLM gateway (dev). Secrets come only from the local environment.
+# Ollama remains the zero-cost default. The OpenAI route is an optional quality check,
+# not the workspace BYO-provider implementation planned in M2 (LLM-2, LLM-3).
 model_list:
   - model_name: local-small
     litellm_params:
       model: ollama/llama3.2:3b
       api_base: http://host.docker.internal:11434
+  - model_name: openai-test-small
+    litellm_params:
+      model: openai/gpt-6-luna
+      api_key: os.environ/OPENAI_API_KEY
+      # Chat Completions function calling requires this for GPT-6 Luna.
+      reasoning_effort: none
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY

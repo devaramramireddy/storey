@@ -3,11 +3,13 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+ROOT = Path(__file__).resolve().parents[4]
+
 
 class Settings(BaseSettings):
     """API settings, read from STOREY_* environment variables or .env."""
 
-    model_config = SettingsConfigDict(env_prefix="STOREY_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="STOREY_", env_file=ROOT / ".env", extra="ignore")
 
     database_url: str = "postgresql+asyncpg://storey:storey@localhost:5432/storey"
     valkey_url: str = "redis://localhost:6379/0"
@@ -19,7 +21,7 @@ class Settings(BaseSettings):
     litellm_master_key: str = "sk-dev-change-me"
     chat_model: str = "local-small"
     # Shared by API and worker. Default: <repo>/var/data (ADR 0012).
-    data_dir: Path = Path(__file__).resolve().parents[4] / "var" / "data"
+    data_dir: Path = ROOT / "var" / "data"
 
 
 @lru_cache
