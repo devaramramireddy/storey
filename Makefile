@@ -29,7 +29,7 @@ test-py:
 	uv run pytest
 
 test-web:
-	pnpm --filter @storey/web test
+	pnpm --filter @storey/web --filter @storey/dashboard-spec test
 
 infra-up: env  ## Start Postgres, Valkey, Keycloak and LiteLLM in Docker
 	$(COMPOSE) up -d --wait

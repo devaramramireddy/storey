@@ -1,0 +1,605 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storey.ae/schemas/dashboard.schema.json",
+  "title": "Dashboard",
+  "description": "Storey Dashboard Spec (DSH-1). Data only: no HTML, no scripts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "title",
+    "theme",
+    "pages"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "theme": {
+      "$ref": "#/$defs/Theme"
+    },
+    "pages": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {
+        "$ref": "#/$defs/Page"
+      }
+    }
+  },
+  "$defs": {
+    "Theme": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "palette",
+        "mode",
+        "font"
+      ],
+      "properties": {
+        "palette": {
+          "enum": [
+            "storey"
+          ]
+        },
+        "mode": {
+          "enum": [
+            "light",
+            "dark"
+          ]
+        },
+        "font": {
+          "enum": [
+            "inter",
+            "plex",
+            "noto-arabic"
+          ]
+        }
+      }
+    },
+    "Page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "widgets",
+        "layout"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,40}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "widgets": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/Widget"
+          }
+        },
+        "layout": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "desktop"
+          ],
+          "properties": {
+            "desktop": {
+              "type": "array",
+              "maxItems": 50,
+              "items": {
+                "$ref": "#/$defs/LayoutItem"
+              }
+            },
+            "tablet": {
+              "type": "array",
+              "maxItems": 50,
+              "items": {
+                "$ref": "#/$defs/LayoutItem"
+              }
+            },
+            "mobile": {
+              "type": "array",
+              "maxItems": 50,
+              "items": {
+                "$ref": "#/$defs/LayoutItem"
+              }
+            }
+          }
+        }
+      }
+    },
+    "LayoutItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "i",
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "properties": {
+        "i": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,40}$"
+        },
+        "x": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 11
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "w": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "h": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 40
+        }
+      }
+    },
+    "Widget": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/KpiWidget"
+        },
+        {
+          "$ref": "#/$defs/BarWidget"
+        },
+        {
+          "$ref": "#/$defs/LineWidget"
+        },
+        {
+          "$ref": "#/$defs/TableWidget"
+        },
+        {
+          "$ref": "#/$defs/TextWidget"
+        },
+        {
+          "$ref": "#/$defs/FilterWidget"
+        }
+      ]
+    },
+    "KpiWidget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "dataset_id",
+        "measure"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,40}$"
+        },
+        "type": {
+          "const": "kpi"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "dataset_id": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F-]{36}$"
+        },
+        "measure": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "time_field": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "grain": {
+          "enum": [
+            "day",
+            "week",
+            "month",
+            "quarter",
+            "year"
+          ]
+        },
+        "comparison": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "previous_period"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "value"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "target"
+                },
+                "value": {
+                  "type": "number"
+                }
+              }
+            }
+          ]
+        },
+        "sparkline": {
+          "type": "boolean"
+        },
+        "rules": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "op",
+              "value",
+              "tone"
+            ],
+            "properties": {
+              "op": {
+                "enum": [
+                  "gt",
+                  "gte",
+                  "lt",
+                  "lte"
+                ]
+              },
+              "value": {
+                "type": "number"
+              },
+              "tone": {
+                "enum": [
+                  "good",
+                  "warning",
+                  "bad",
+                  "neutral"
+                ]
+              }
+            }
+          }
+        },
+        "style": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "icon": {
+              "enum": [
+                "none",
+                "money",
+                "home",
+                "chart",
+                "users",
+                "key",
+                "building"
+              ]
+            },
+            "align": {
+              "enum": [
+                "left",
+                "center"
+              ]
+            },
+            "emphasis": {
+              "enum": [
+                "normal",
+                "large"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "BarWidget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "dataset_id",
+        "measures",
+        "dimension"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,40}$"
+        },
+        "type": {
+          "const": "bar"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "dataset_id": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F-]{36}$"
+        },
+        "measures": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "dimension": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "grain": {
+          "enum": [
+            "day",
+            "week",
+            "month",
+            "quarter",
+            "year"
+          ]
+        },
+        "stacked": {
+          "type": "boolean"
+        },
+        "orientation": {
+          "enum": [
+            "vertical",
+            "horizontal"
+          ]
+        },
+        "sort": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "by",
+            "direction"
+          ],
+          "properties": {
+            "by": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "direction": {
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          }
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      }
+    },
+    "LineWidget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "dataset_id",
+        "measures",
+        "time_field",
+        "grain"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,40}$"
+        },
+        "type": {
+          "const": "line"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "dataset_id": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F-]{36}$"
+        },
+        "measures": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "time_field": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "grain": {
+          "enum": [
+            "day",
+            "week",
+            "month",
+            "quarter",
+            "year"
+          ]
+        }
+      }
+    },
+    "TableWidget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "dataset_id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,40}$"
+        },
+        "type": {
+          "const": "table"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "dataset_id": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F-]{36}$"
+        },
+        "measures": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "dimensions": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "sort": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "by",
+            "direction"
+          ],
+          "properties": {
+            "by": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "direction": {
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          }
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        }
+      }
+    },
+    "TextWidget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "markdown"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,40}$"
+        },
+        "type": {
+          "const": "text"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "markdown": {
+          "type": "string",
+          "maxLength": 10000
+        }
+      }
+    },
+    "FilterWidget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "dataset_id",
+        "field",
+        "control"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,40}$"
+        },
+        "type": {
+          "const": "filter"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "dataset_id": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F-]{36}$"
+        },
+        "field": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "control": {
+          "enum": [
+            "dropdown",
+            "date_range"
+          ]
+        },
+        "multiple": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}
