@@ -19,6 +19,7 @@ Significant or hard-to-reverse decisions. One file per decision, numbered, never
 | [0013](0013-upload-scanning.md) | Pluggable upload scanning with built-in safety checks | Accepted |
 | [0014](0014-pii-detection-rules.md) | Rule-based PII detection for tabular columns | Accepted |
 | [0015](0015-classification-invariants.md) | Classification rules that publishing relies on | Accepted |
+| [0016](0016-published-extracts.md) | Published extracts are precomputed widget results per filter choice | Accepted |
 
 ## Template
 

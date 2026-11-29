@@ -118,7 +118,7 @@ class _Joins:
         return self.aliases[target.id]
 
 
-def _split_field(model: SemanticModel, base: Dataset, ref: str) -> tuple[Dataset, str]:
+def resolve_field(model: SemanticModel, base: Dataset, ref: str) -> tuple[Dataset, str]:
     """ "Dataset.field" refers to another dataset, unless the base has a field with
     exactly that name (review I8), which always wins."""
     if model.scope(base).definition(ref) is not None:
@@ -204,7 +204,7 @@ def compile_query(model: SemanticModel, query: SemanticQuery) -> CompiledQuery:
     having: list[exp.Expression] = []
 
     def resolve(ref: str) -> tuple[Scope, exp.Expression, str, str]:
-        ds, name = _split_field(model, base, ref)
+        ds, name = resolve_field(model, base, ref)
         scope = model.scope(ds)
         try:
             found = scope.field(name)

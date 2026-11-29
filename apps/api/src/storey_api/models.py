@@ -275,3 +275,41 @@ class DashboardVersion(TimestampedId, Base):
     spec: Mapped[dict[str, Any]] = mapped_column(JSONB)
     note: Mapped[str] = mapped_column(String(200), default="")
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id"))
+
+
+class Publication(TimestampedId, Base):
+    """A published dashboard: frozen spec plus pre-aggregated extract (PUB-1, ADR 0016)."""
+
+    __tablename__ = "publication"
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspace.id", ondelete="CASCADE"), index=True
+    )
+    dashboard_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("dashboard.id", ondelete="CASCADE"), unique=True
+    )
+    slug: Mapped[str] = mapped_column(String(32), unique=True)
+    visibility: Mapped[str] = mapped_column(String(10))  # private | invited | public
+    status: Mapped[str] = mapped_column(String(12))  # building | live | failed | unpublished
+    k_threshold: Mapped[int] = mapped_column(Integer, default=5)
+    spec: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    extract_path: Mapped[str | None] = mapped_column(Text)
+    extract_sha256: Mapped[str | None] = mapped_column(String(64))
+    suppressed_rows: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text)
+    published_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id"))
+    published_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class PublicationGrant(Base):
+    __tablename__ = "publication_grant"
+
+    publication_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("publication.id", ondelete="CASCADE"), primary_key=True
+    )
+    email: Mapped[str] = mapped_column(String(320), primary_key=True)  # stored lower-case
