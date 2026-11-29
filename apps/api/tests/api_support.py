@@ -3,8 +3,17 @@
 from storey_api.auth import AuthError, TokenClaims
 
 USERS = {
-    "token-alice": TokenClaims(sub="alice", email="alice@example.com", name="Alice", sid="sa"),
-    "token-bob": TokenClaims(sub="bob", email="bob@example.com", name="Bob", sid="sb"),
+    "token-alice": TokenClaims(
+        sub="alice", email="alice@example.com", name="Alice", sid="sa", email_verified=True
+    ),
+    "token-bob": TokenClaims(
+        sub="bob", email="bob@example.com", name="Bob", sid="sb", email_verified=True
+    ),
+    # Claims bob's address without having verified it.
+    "token-unverified": TokenClaims(sub="unverified", email="bob@example.com", name="M", sid="sm"),
+    "token-carol": TokenClaims(
+        sub="carol", email="carol@example.com", name="Carol", sid="sc", email_verified=True
+    ),
 }
 
 
@@ -32,6 +41,17 @@ class FakeValkey:
         if nx and key in self.data:
             return None
         self.data[key] = (value, ex)
+        return True
+
+    async def incr(self, key: str) -> int:
+        value = int(self.data.get(key, ("0", None))[0]) + 1
+        self.data[key] = (str(value), self.data.get(key, ("", None))[1])
+        return value
+
+    async def expire(self, key: str, seconds: int) -> bool:
+        if key not in self.data:
+            return False
+        self.data[key] = (self.data[key][0], seconds)
         return True
 
 

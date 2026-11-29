@@ -26,6 +26,8 @@ class TokenClaims(BaseModel):
     email: str | None = None
     name: str | None = None
     sid: str | None = None
+    # Invited links only trust an address the identity provider has verified.
+    email_verified: bool = False
 
 
 class JwksCache:

@@ -71,6 +71,10 @@ class Valkey(Protocol):
         self, key: str, value: str, *, nx: bool = False, ex: int | None = None
     ) -> bool | None: ...
 
+    async def incr(self, key: str) -> int: ...
+
+    async def expire(self, key: str, seconds: int) -> bool: ...
+
 
 @lru_cache
 def get_valkey() -> Valkey:

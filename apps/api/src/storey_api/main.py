@@ -11,6 +11,7 @@ from storey_api.errors import install_error_handlers
 from storey_api.publishing import router as publishing_router
 from storey_api.semantic import router as semantic_router
 from storey_api.uploads import router as uploads_router
+from storey_api.viewer import router as viewer_router
 from storey_api.workspaces import router as workspaces_router
 
 SECURITY_HEADERS = {
@@ -28,8 +29,8 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
-        expose_headers=["X-Request-ID"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID", "If-None-Match"],
+        expose_headers=["X-Request-ID", "ETag"],
     )
 
     @app.middleware("http")
@@ -47,6 +48,7 @@ def create_app() -> FastAPI:
     app.include_router(semantic_router)
     app.include_router(dashboards_router)
     app.include_router(publishing_router)
+    app.include_router(viewer_router)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
