@@ -117,3 +117,44 @@ def test_edge_case_workbook_has_the_tricky_sheets(out: dict[str, Path]) -> None:
     dates = wb["Dates as numbers"]
     assert isinstance(dates["B2"].value, int)
     assert dates["B2"].number_format == "General"
+
+
+def test_showcase_covers_every_column_type_and_dimension_kind(out: dict[str, Path]) -> None:
+    deals = read(out["showcase"])
+    assert len(deals) == 6000
+    cols = set(deals[0])
+    # geography hierarchy, property hierarchy, time, people, money, flags, text
+    for c in [
+        "emirate",
+        "community",
+        "building",
+        "latitude",
+        "longitude",
+        "segment",
+        "property_type",
+        "deal_date",
+        "closed_at",
+        "price_aed",
+        "commission_pct",
+        "furnished",
+        "off_plan",
+        "buyer_email",
+        "buyer_phone",
+        "agent_name",
+        "notes",
+    ]:
+        assert c in cols, c
+    assert {d["furnished"] for d in deals} == {"true", "false"}
+    assert any(d["plot_sqft"] == "" for d in deals) and any(d["plot_sqft"] for d in deals)
+    assert any(d["mortgage_ltv"] == "" for d in deals)  # cash deals have no loan
+    assert all(d["buyer_email"].endswith("@example.com") for d in deals)
+    assert all(d["buyer_phone"].startswith("+971 50 000 ") for d in deals)
+    assert any(any("؀" <= ch <= "ۿ" for ch in d["notes"]) for d in deals)  # Arabic
+    nat: dict[str, int] = {}
+    for d in deals:
+        nat[d["buyer_nationality"]] = nat.get(d["buyer_nationality"], 0) + 1
+    assert min(nat.values()) < 5 <= max(nat.values())  # small groups to see suppression
+    communities = read(out["showcase_communities"])
+    assert {c["community"] for c in communities} == {d["community"] for d in deals}
+    wb = openpyxl.load_workbook(out["showcase_workbook"], read_only=True)
+    assert wb.sheetnames == ["Deals", "Communities", "Agents"]

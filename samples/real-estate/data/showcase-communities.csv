@@ -1,0 +1,12 @@
+community,emirate,tier,developer,base_price_per_sqft,latitude,longitude,established_year,has_metro
+Palm Crescent,Dubai,Luxury,Crescent Builders,2600,25.112,55.139,2006,False
+Azure Bay,Dubai,Luxury,Sandstone Properties,2200,25.08,55.14,2007,True
+Harbour Point,Dubai,Upper mid,Crescent Builders,2050,25.2,55.35,2022,False
+Cedar Heights,Dubai,Mid,Crescent Builders,1400,25.05,55.25,2003,True
+Desert Rose,Dubai,Affordable,Meridian Developments,1100,25.0,55.3,2014,False
+Saadiyat Shores,Abu Dhabi,Luxury,Horizon Living,2100,24.54,54.43,2014,True
+Reem Waterfront,Abu Dhabi,Upper mid,Pearl Coast Realty,1500,24.495,54.405,2007,True
+Yas Meadows,Abu Dhabi,Mid,Horizon Living,1300,24.47,54.6,2017,False
+Al Noor Gardens,Sharjah,Affordable,Meridian Developments,750,25.33,55.42,2015,True
+Marina Quay,Ras Al Khaimah,Mid,Bluewater Estates,1000,25.68,55.78,2022,True
+Corniche Vista,Ajman,Affordable,Horizon Living,650,25.41,55.44,2022,False

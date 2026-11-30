@@ -63,6 +63,7 @@ Synthetic files (no real people or companies) are in `samples/real-estate/data/`
 
 | File | What it shows |
 |---|---|
+| `storey-showcase.xlsx` / `showcase-deals.csv` | **Start here.** 6,000 deals with 43 columns: every column type, geography and property hierarchies, true/false flags, money, empty cells, quasi-identifiers and synthetic personal data, plus Communities and Agents lookups for relationships |
 | `storey-sample.xlsx` | One sheet per table: Projects, Listings, Transactions, Leads |
 | `transactions.csv` | 20,000 sales (price, unit type, bedrooms, date) |
 | `listings.csv`, `projects.csv` | More tables to relate in the model |

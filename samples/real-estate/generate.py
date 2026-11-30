@@ -385,6 +385,177 @@ def _write_edge_workbook(path: Path, seed: int) -> None:
     _normalise_zip(path)
 
 
+SHOWCASE_COMMUNITIES = {  # community -> (emirate, tier, base AED/sqft, lat, lon), fictional
+    "Palm Crescent": ("Dubai", "Luxury", 2600, 25.112, 55.139),
+    "Azure Bay": ("Dubai", "Luxury", 2200, 25.080, 55.140),
+    "Harbour Point": ("Dubai", "Upper mid", 2050, 25.200, 55.350),
+    "Cedar Heights": ("Dubai", "Mid", 1400, 25.050, 55.250),
+    "Desert Rose": ("Dubai", "Affordable", 1100, 25.000, 55.300),
+    "Saadiyat Shores": ("Abu Dhabi", "Luxury", 2100, 24.540, 54.430),
+    "Reem Waterfront": ("Abu Dhabi", "Upper mid", 1500, 24.495, 54.405),
+    "Yas Meadows": ("Abu Dhabi", "Mid", 1300, 24.470, 54.600),
+    "Al Noor Gardens": ("Sharjah", "Affordable", 750, 25.330, 55.420),
+    "Marina Quay": ("Ras Al Khaimah", "Mid", 1000, 25.680, 55.780),
+    "Corniche Vista": ("Ajman", "Affordable", 650, 25.410, 55.440),
+}
+SHOWCASE_TYPES = {  # type -> (segment, weight, bedrooms, sqft range, has plot)
+    "Studio": ("Residential", 14, (0, 0), (350, 550), False),
+    "Apartment": ("Residential", 40, (1, 4), (650, 2400), False),
+    "Penthouse": ("Residential", 3, (3, 5), (3000, 7000), False),
+    "Townhouse": ("Residential", 14, (2, 4), (1600, 3200), True),
+    "Villa": ("Residential", 12, (3, 7), (2800, 9000), True),
+    "Office": ("Commercial", 9, (0, 0), (500, 6000), False),
+    "Retail": ("Commercial", 5, (0, 0), (300, 4000), False),
+    "Warehouse": ("Commercial", 3, (0, 0), (5000, 40000), True),
+}
+AGENCIES = ["Keystone Realty", "Dune & Co", "Harbourline Homes", "Atlas Property", "Nakheel Lane"]
+VIEWS = [("Sea", 15), ("Park", 18), ("City", 30), ("Golf", 7), ("Canal", 10), ("None", 20)]
+AGE_BANDS = [("18-24", 3), ("25-34", 28), ("35-44", 34), ("45-54", 22), ("55-64", 10), ("65+", 3)]
+SHOWCASE_NATIONALITIES = [*NATIONALITIES, ("Iceland", 0.05), ("Bhutan", 0.04), ("Fiji", 0.03)]
+NOTES = [
+    "",
+    "",
+    "",
+    "Buyer asked for early handover",
+    "Repeat client",
+    "Price agreed after second viewing",
+    "Corner unit, extra balcony",
+    "عرض خاص لنهاية العام",  # "year-end special offer"
+    "تم الدفع نقداً",  # "paid in cash"
+    "Café-ready ground floor ✓",
+]
+
+
+def build_showcase(seed: int) -> dict[str, list[dict[str, Any]]]:
+    """One wide table with every column type and dimension kind, plus two lookups."""
+    rng = random.Random(seed + 7)
+    developers = {c: rng.choice(DEVELOPERS) for c in SHOWCASE_COMMUNITIES}
+    communities = [
+        {
+            "community": name,
+            "emirate": emirate,
+            "tier": tier,
+            "developer": developers[name],
+            "base_price_per_sqft": base,
+            "latitude": lat,
+            "longitude": lon,
+            "established_year": rng.randint(2002, 2022),
+            "has_metro": rng.random() < 0.4,
+        }
+        for name, (emirate, tier, base, lat, lon) in SHOWCASE_COMMUNITIES.items()
+    ]
+    agents = []
+    for i in range(1, 61):
+        first, last = rng.choice(FIRST_NAMES), rng.choice(LAST_NAMES)
+        agents.append(
+            {
+                "agent_id": f"A{i:03d}",
+                "agent_name": f"{first} {last}",
+                "agency": rng.choice(AGENCIES),
+                "licence_year": rng.randint(2008, 2025),
+                "languages": ", ".join(
+                    sorted(rng.sample(["Arabic", "English", "Hindi", "Russian", "Urdu"], 2))
+                ),
+            }
+        )
+    start, end = date(2022, 1, 1), date(2026, 10, 31)
+    deals: list[dict[str, Any]] = []
+    types = list(SHOWCASE_TYPES)
+    for i in range(1, 6001):
+        community = rng.choice(list(SHOWCASE_COMMUNITIES))
+        emirate, tier, base, lat, lon = SHOWCASE_COMMUNITIES[community]
+        ptype = rng.choices(types, weights=[v[1] for v in SHOWCASE_TYPES.values()])[0]
+        segment, _, (blo, bhi), (alo, ahi), has_plot = SHOWCASE_TYPES[ptype]
+        bedrooms = rng.randint(blo, bhi)
+        area = rng.randint(alo, ahi)
+        when = _date_between(rng, start, end)
+        years = (when - start).days / 365.25
+        factor = {"Commercial": 0.85}.get(segment, 1.0) * (0.55 if ptype == "Warehouse" else 1)
+        listing = int(round(base * area * factor * 1.07**years * rng.uniform(0.85, 1.2), -3))
+        discount = round(rng.choice([0, 0, 0.01, 0.02, 0.03, 0.05, 0.08]), 2)
+        price = int(round(listing * (1 - discount), -3))
+        cash = rng.random() < 0.45
+        status = _weighted(rng, [("Closed", 85), ("Pending", 9), ("Cancelled", 6)])
+        agent = rng.choice(agents)
+        first, last = rng.choice(FIRST_NAMES), rng.choice(LAST_NAMES)
+        apartment_like = ptype in {"Studio", "Apartment", "Penthouse", "Office"}
+        deals.append(
+            {
+                "deal_id": f"D{i:05d}",
+                "deal_date": when.isoformat(),
+                "closed_at": (
+                    datetime.combine(when, datetime.min.time())
+                    + timedelta(minutes=rng.randint(9 * 60, 20 * 60))
+                ).isoformat(timespec="minutes")
+                if status == "Closed"
+                else "",
+                "emirate": emirate,
+                "community": community,
+                "building": " ".join(
+                    [community.split()[0], rng.choice(PROJECT_SUFFIXES), str(rng.randint(1, 12))]
+                ),
+                "latitude": round(lat + rng.uniform(-0.02, 0.02), 5),
+                "longitude": round(lon + rng.uniform(-0.02, 0.02), 5),
+                "segment": segment,
+                "property_type": ptype,
+                "tier": tier,
+                "bedrooms": bedrooms,
+                "bathrooms": max(1, bedrooms + rng.choice([0, 1]))
+                if segment == "Residential"
+                else 1,
+                "area_sqft": area,
+                "plot_sqft": int(area * rng.uniform(1.2, 2.5)) if has_plot else "",
+                "floor": rng.randint(1, 60) if apartment_like else "",
+                "view": _weighted(rng, VIEWS),
+                "furnished": "true" if rng.random() < 0.35 else "false",
+                "has_parking": "true" if rng.random() < 0.8 else "false",
+                "off_plan": "true" if rng.random() < 0.3 else "false",
+                "completion_year": rng.randint(2010, 2029),
+                "listing_price_aed": listing,
+                "price_aed": price,
+                "price_per_sqft": round(price / area, 2),
+                "discount_pct": discount,
+                "service_charge_aed": round(area * rng.uniform(8, 28), 2),
+                "commission_pct": rng.choice([0.01, 0.015, 0.02, 0.02, 0.025]),
+                "payment_method": "Cash" if cash else "Mortgage",
+                "mortgage_ltv": "" if cash else round(rng.uniform(0.5, 0.8), 2),
+                "buyer_type": "Company" if rng.random() < 0.12 else "Individual",
+                "buyer_nationality": _weighted(rng, SHOWCASE_NATIONALITIES),  # type: ignore[arg-type]
+                "buyer_age_band": _weighted(rng, AGE_BANDS),
+                "buyer_email": f"{first.lower()}.{last.lower()}.{i}@example.com",
+                "buyer_phone": f"+971 50 000 {rng.randint(0, 9999):04d}",
+                "agent_id": agent["agent_id"],
+                "agent_name": agent["agent_name"],
+                "agency": agent["agency"],
+                "channel": _weighted(rng, LEAD_SOURCES),
+                "days_on_market": rng.randint(1, 240),
+                "rating": rng.choices([1, 2, 3, 4, 5], weights=[3, 5, 15, 40, 37])[0],
+                "satisfaction": round(rng.uniform(5.5, 10), 1),
+                "status": status,
+                "notes": rng.choice(NOTES),
+            }
+        )
+    deals.sort(key=lambda d: (d["deal_date"], d["deal_id"]))
+    return {"deals": deals, "communities": communities, "agents": agents}
+
+
+def _excel_typed(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Real Excel cells: blanks, TRUE/FALSE, dates and date-times instead of text."""
+
+    def cell(key: str, value: Any) -> Any:
+        if value == "":
+            return None
+        if value in ("true", "false"):
+            return value == "true"
+        if key.endswith("_date"):
+            return date.fromisoformat(value)
+        if key.endswith("_at"):
+            return datetime.fromisoformat(value)
+        return value
+
+    return [{k: cell(k, v) for k, v in row.items()} for row in rows]
+
+
 def generate(seed: int = SEED, out_dir: Path = DEFAULT_OUT) -> dict[str, Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     tables = build(seed)
@@ -396,6 +567,22 @@ def generate(seed: int = SEED, out_dir: Path = DEFAULT_OUT) -> dict[str, Path]:
     _write_workbook(paths["workbook"], tables)
     paths["edge_workbook"] = out_dir / "storey-edge-cases.xlsx"
     _write_edge_workbook(paths["edge_workbook"], seed)
+    showcase = build_showcase(seed)
+    paths["showcase"] = out_dir / "showcase-deals.csv"
+    _write_csv(paths["showcase"], showcase["deals"])
+    paths["showcase_communities"] = out_dir / "showcase-communities.csv"
+    _write_csv(paths["showcase_communities"], showcase["communities"])
+    paths["showcase_agents"] = out_dir / "showcase-agents.csv"
+    _write_csv(paths["showcase_agents"], showcase["agents"])
+    paths["showcase_workbook"] = out_dir / "storey-showcase.xlsx"
+    _write_workbook(
+        paths["showcase_workbook"],
+        {
+            "Deals": _excel_typed(showcase["deals"]),
+            "Communities": showcase["communities"],
+            "Agents": showcase["agents"],
+        },
+    )
     return paths
 
 
